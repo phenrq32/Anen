@@ -46,30 +46,37 @@ export function KindToggle({
   value,
   onChange,
   name = "kind",
+  open = false,
+  error,
 }: {
   m: Messages;
-  value: TransactionKind;
+  /** "" = ainda por escolher (valores a receber ou a pagar: a pessoa escolhe sempre). */
+  value: TransactionKind | "";
   onChange: (kind: TransactionKind) => void;
   name?: string;
+  /** Valores em aberto: "A receber (entra dinheiro)" e "A pagar (sai dinheiro)" em vez de Receita e Despesa. */
+  open?: boolean;
+  error?: string | undefined;
 }) {
   return (
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 text-sm font-medium">{m.finance.tx.kind}</legend>
-      <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-ink p-1">
+    <fieldset className="flex flex-col gap-1.5" aria-invalid={error ? true : undefined}>
+      <legend className="mb-1.5 text-sm font-medium">{open ? m.finance.open.chooseKind : m.finance.tx.kind}</legend>
+      <div className={cx("grid grid-cols-2 gap-1 rounded-lg border bg-ink p-1", error ? "border-danger" : "border-line")}>
         {(["expense", "income"] as const).map((k) => (
           <label
             key={k}
             className={cx(
-              "flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md text-sm transition-colors",
+              "flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm leading-tight transition-colors",
               value === k ? "bg-graphite font-medium text-paper" : "text-muted hover:text-paper",
             )}
           >
             <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} className="sr-only" />
             <span className={cx("size-2 rounded-full", k === "income" ? "bg-chart-income" : "bg-chart-expense")} aria-hidden />
-            {k === "income" ? m.finance.tx.income : m.finance.tx.expense}
+            {open ? (k === "income" ? m.finance.open.toReceive : m.finance.open.toPay) : k === "income" ? m.finance.tx.income : m.finance.tx.expense}
           </label>
         ))}
       </div>
+      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
     </fieldset>
   );
 }
@@ -303,7 +310,9 @@ export function TransactionFields({
   /** Categoria usada da última vez para cada descrição (lib/category-memory). */
   memory?: Record<string, string> | undefined;
 }) {
-  const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? defaults.kind ?? "expense");
+  // Valores a receber ou a pagar: sem tipo pré-escolhido (o engano "a receber" gravado como despesa tirava dinheiro ao liquidar).
+  const openItem = !initial && defaults.settlement === "pending";
+  const [kind, setKind] = useState<TransactionKind | "">(initial?.kind ?? defaults.kind ?? (openItem ? "" : "expense"));
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [suggested, setSuggested] = useState(false);
   // A pessoa escolheu a categoria à mão: a memória deixa de mexer nela.
@@ -334,6 +343,8 @@ export function TransactionFields({
       <KindToggle
         m={m}
         value={kind}
+        open={openItem}
+        error={errors?.kind}
         onChange={(k) => {
           setKind(k);
           suggestFor(k, description);
@@ -398,7 +409,7 @@ export function TransactionFields({
       </div>
       <SettlementFields
         m={m}
-        kind={kind}
+        kind={kind || "expense"}
         initial={initial}
         defaultSettlement={defaults.settlement}
         errors={errors}
@@ -413,7 +424,7 @@ export function TransactionFields({
         error={errors?.description}
         onChange={(e) => {
           setDescription(e.target.value);
-          suggestFor(kind, e.target.value);
+          if (kind) suggestFor(kind, e.target.value);
         }}
       />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -445,7 +456,7 @@ export function TransactionFields({
         <Field name="notes" label={m.finance.tx.notes} optionalLabel={m.common.optional} defaultValue={initial?.notes ?? ""} maxLength={1000} error={errors?.notes} />
       )}
       {links && !compact ? (
-        <TransactionDetails m={m} kind={kind} currency={currency} links={links} initial={initial} defaultProjectId={defaults.projectId} errors={errors} />
+        <TransactionDetails m={m} kind={kind || "expense"} currency={currency} links={links} initial={initial} defaultProjectId={defaults.projectId} errors={errors} />
       ) : null}
     </>
   );

@@ -268,7 +268,7 @@ export function AppShell({
 
       <MobileTabBar
         tabs={[
-          item("/painel", session.active ? n.dashboard : n.today, "grid"),
+          item("/painel", n.today, "grid"),
           ...(isHiddenHref("/financas", hidden) ? [] : [item("/financas", n.finance, "wallet")]),
           hidden.has("ia") ? notifications : item("/ia", n.ai, "spark"),
         ]}

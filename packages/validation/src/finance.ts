@@ -49,7 +49,7 @@ export const transactionSchema = z.object({
     .union([z.enum(MOVEMENT_PERIODS), z.literal("")])
     .optional()
     .transform((v) => (v ? v : null)),
-  kind: z.enum(TRANSACTION_KINDS, { message: "generic" }),
+  kind: z.enum(TRANSACTION_KINDS, { message: "kind_required" }),
   amount: amountText,
   occurredOn: isoDate,
   accountId: uuid,
@@ -83,7 +83,7 @@ export const transactionSchema = z.object({
 
 export const recurringSchema = z
   .object({
-    kind: z.enum(TRANSACTION_KINDS, { message: "generic" }),
+    kind: z.enum(TRANSACTION_KINDS, { message: "kind_required" }),
     amount: amountText,
     accountId: uuid,
     categoryId: optionalUuid,
@@ -113,7 +113,7 @@ export const goalSchema = z.object({
 
 export const categorySchema = z.object({
   name: z.string().trim().min(1, { message: "name_required" }).max(60, { message: "too_long" }),
-  kind: z.enum(TRANSACTION_KINDS, { message: "generic" }),
+  kind: z.enum(TRANSACTION_KINDS, { message: "kind_required" }),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, { message: "generic" }),
 });
 
@@ -180,7 +180,7 @@ const dueDayText = z
 
 export const installmentPlanSchema = z
   .object({
-    kind: z.enum(TRANSACTION_KINDS, { message: "generic" }),
+    kind: z.enum(TRANSACTION_KINDS, { message: "kind_required" }),
     description: z.string().trim().min(1, { message: "description_required" }).max(200, { message: "too_long" }),
     accountId: uuid,
     categoryId: optionalUuid,

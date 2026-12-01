@@ -54,7 +54,7 @@ test("parcelas: criar 12, ver em a pagar, pagar uma e cancelar as restantes", as
 
   // Pagar a primeira (a lista está ordenada por vencimento)
   page.once("dialog", (d) => d.accept());
-  await payables.getByRole("button", { name: "Marcar como liquidado" }).first().click();
+  await payables.getByRole("button", { name: "Marcar como pago" }).first().click();
   await expect(payables.getByText("Parcela 1 de 12")).toHaveCount(0);
 
   // Cancelar as restantes: a paga fica

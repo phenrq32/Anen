@@ -21,7 +21,8 @@ export default async function OpenItemsPage({ searchParams }: { searchParams: Pr
   if (!scope.canRead) return null;
   const today = todayIn(scope.timezone);
   const params = await searchParams;
-  const presetKind = params.tipo === "income" || params.tipo === "expense" ? params.tipo : "expense";
+  // Sem tipo no endereço, a pessoa escolhe (não se assume "a pagar").
+  const presetKind = params.tipo === "income" || params.tipo === "expense" ? params.tipo : undefined;
 
   const [basics, links, open, contacts] = await Promise.all([
     loadFinanceBasics(session.supabase, scope),
@@ -60,7 +61,7 @@ export default async function OpenItemsPage({ searchParams }: { searchParams: Pr
               m={m}
               accounts={activeAccounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency_code }))}
               categories={basics.categories.map((c) => ({ id: c.id, label: categoryLabel(m, c), kind: c.kind }))}
-              defaults={{ date: today, kind: presetKind, settlement: "pending" }}
+              defaults={{ date: today, ...(presetKind ? { kind: presetKind } : {}), settlement: "pending" }}
               {...(links ? { links } : {})}
             />
           </Section>
@@ -138,9 +139,9 @@ export default async function OpenItemsPage({ searchParams }: { searchParams: Pr
                             <InlineAction
                               action={markSettledAction}
                               fields={{ id: t.id }}
-                              label={m.finance.open.markPaid}
+                              label={t.kind === "income" ? m.finance.open.markReceived : m.finance.open.markPayed}
                               pendingLabel={m.common.saving}
-                              confirmMessage={m.finance.open.markPaidConfirm}
+                              confirmMessage={t.kind === "income" ? m.finance.open.markReceivedConfirm : m.finance.open.markPayedConfirm}
                               variant="secondary"
                             />
                             <ButtonLink

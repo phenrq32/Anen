@@ -56,7 +56,7 @@ test("Hoje da empresa: saldo, lucro, rentabilidade, previsto e operação", asyn
   await movement("expense", "2100", "Materiais");
 
   const open = async (tipo: "income" | "expense", amount: string, description: string, due: string) => {
-    await page.goto(tipo === "income" ? "/financas/em-aberto?tipo=income" : "/financas/em-aberto");
+    await page.goto(`/financas/em-aberto?tipo=${tipo}`);
     await main.getByLabel(/^Valor/).fill(amount);
     await main.getByLabel("Descrição", { exact: true }).fill(description);
     await main.getByLabel("Vencimento").fill(due);

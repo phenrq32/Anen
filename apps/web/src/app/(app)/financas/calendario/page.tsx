@@ -3,7 +3,9 @@ import Link from "next/link";
 import { format, formatDate, formatMoney } from "@anen/i18n";
 import { balanceForecast } from "@anen/financial-engine";
 import { monthParam } from "@anen/validation";
+import { InlineAction } from "@/components/forms";
 import { Badge, Section, buttonClass, cx } from "@/components/ui";
+import { markSettledAction } from "../actions";
 import { loadCommitments, type Commitment } from "@/lib/commitments";
 import { financeScope, loadFinanceBasics, materializeDue, monthBounds, shiftMonth, todayIn } from "@/lib/finance";
 import { getI18n } from "@/lib/i18n";
@@ -69,13 +71,18 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <div className="flex flex-col gap-6">
       <p className="max-w-3xl text-sm text-muted">{t.hint}</p>
-      <nav className="flex flex-wrap items-center gap-2" aria-label={t.month}>
-        <Link href={`/financas/calendario?mes=${shiftMonth(month, -1)}`} className={buttonClass("secondary", "h-10 px-3")}>
-          {t.previous}
+      {/* Uma só linha também no telemóvel: setas com o nome do mês ao meio. */}
+      <nav className="flex items-center justify-between gap-2 sm:justify-start" aria-label={t.month}>
+        <Link href={`/financas/calendario?mes=${shiftMonth(month, -1)}`} aria-label={t.previous} className={buttonClass("secondary", "h-10 w-10 shrink-0 px-0 text-lg")}>
+          <span aria-hidden>‹</span>
+          <span className="sr-only sm:not-sr-only sm:ml-1 sm:text-sm">{t.previous}</span>
         </Link>
-        <h2 className="min-w-40 text-center text-base font-semibold first-letter:uppercase">{formatDate(from, locale, "UTC", { month: "long", year: "numeric" })}</h2>
-        <Link href={`/financas/calendario?mes=${shiftMonth(month, 1)}`} className={buttonClass("secondary", "h-10 px-3")}>
-          {t.next}
+        <h2 className="min-w-0 flex-1 text-center text-base font-semibold first-letter:uppercase sm:flex-none sm:min-w-40">
+          {formatDate(from, locale, "UTC", { month: "long", year: "numeric" })}
+        </h2>
+        <Link href={`/financas/calendario?mes=${shiftMonth(month, 1)}`} aria-label={t.next} className={buttonClass("secondary", "h-10 w-10 shrink-0 px-0 text-lg")}>
+          <span aria-hidden>›</span>
+          <span className="sr-only sm:not-sr-only sm:ml-1 sm:text-sm">{t.next}</span>
         </Link>
       </nav>
 
@@ -105,7 +112,42 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <p className="text-xs text-subtle">{t.forecastPast}</p>
       )}
 
-      {/* Grelha (a partir do tablet); no telemóvel, a lista abaixo */}
+      {/* Telemóvel: grelha compacta com pontos (entra / sai); tocar num dia leva à lista desse dia. */}
+      <div className="overflow-hidden rounded-xl border border-line md:hidden" role="grid" aria-label={t.month}>
+        <div className="grid grid-cols-7 border-b border-line bg-surface text-center text-[11px] text-subtle" role="row">
+          {t.weekdays.map((w) => (
+            <div key={w} className="py-1.5" role="columnheader">
+              {w.slice(0, 3)}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7" role="rowgroup">
+          {cells.map((d, i) => {
+            const list = d ? (byDay.get(d) ?? []) : [];
+            const inner = d ? (
+              <>
+                <span className={cx("text-xs", d === today ? "font-bold text-brand" : list.length ? "font-medium text-paper" : "text-subtle")}>{Number(d.slice(8, 10))}</span>
+                <span className="flex h-1.5 gap-0.5" aria-hidden>
+                  {list.some((x) => x.kind === "income") ? <span className="size-1.5 rounded-full bg-chart-income" /> : null}
+                  {list.some((x) => x.kind === "expense") ? <span className="size-1.5 rounded-full bg-chart-expense" /> : null}
+                </span>
+              </>
+            ) : null;
+            const cls = cx("flex h-11 flex-col items-center justify-center gap-0.5 border-b border-r border-line", d === today ? "bg-brand/10" : undefined);
+            return d && list.length ? (
+              <a key={d} href={`#dia-${d}`} className={cx(cls, "active:bg-graphite")} role="gridcell" aria-label={`${dateLabel(d)}: ${list.length}`}>
+                {inner}
+              </a>
+            ) : (
+              <div key={d ?? `m-empty-${i}`} className={cls} role="gridcell">
+                {inner}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Grelha (a partir do tablet) */}
       <div className="hidden overflow-hidden rounded-xl border border-line md:block">
         <div className="grid grid-cols-7 border-b border-line bg-surface text-center text-xs text-subtle">
           {t.weekdays.map((w) => (
@@ -141,8 +183,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <p className="text-sm text-muted">{t.empty}</p>
         ) : (
           <ul className="flex flex-col">
-            {items.map((it) => (
-              <li key={it.key} className="flex flex-wrap items-center gap-3 border-b border-line py-3 last:border-0">
+            {items.map((it, idx) => (
+              <li
+                key={it.key}
+                id={idx === 0 || items[idx - 1]!.date !== it.date ? `dia-${it.date}` : undefined}
+                className="flex scroll-mt-24 flex-wrap items-center gap-3 border-b border-line py-3 last:border-0"
+              >
                 <span className="w-16 shrink-0 text-xs text-subtle">{dateLabel(it.date)}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{it.description}</p>
@@ -151,10 +197,22 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                   </p>
                 </div>
                 {it.overdue ? <Badge tone="danger">{m.finance.tx.overdueBadge}</Badge> : null}
-                <span className="tabular text-sm font-semibold">
+                <span className={cx("tabular text-sm font-semibold", it.kind === "income" ? "text-success" : undefined)}>
                   {it.kind === "income" ? "+" : "−"}
                   {money(it.amountMinor, it.currency)}
                 </span>
+                {it.transactionId && scope.canWrite ? (
+                  <div className="flex w-full justify-end sm:w-auto">
+                    <InlineAction
+                      action={markSettledAction}
+                      fields={{ id: it.transactionId }}
+                      label={it.kind === "income" ? m.finance.open.markReceived : m.finance.open.markPayed}
+                      pendingLabel={m.common.saving}
+                      confirmMessage={it.kind === "income" ? m.finance.open.markReceivedConfirm : m.finance.open.markPayedConfirm}
+                      variant="secondary"
+                    />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

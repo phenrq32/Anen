@@ -17,6 +17,8 @@ export interface Commitment {
   amountMinor: bigint;
   currency: string;
   source: "pending" | "installment" | "recurring";
+  /** Movimento já registado (pendente ou parcela): pode marcar-se como recebido ou pago. */
+  transactionId?: string;
   installment?: { number: number; planId: string };
   overdue: boolean;
 }
@@ -53,6 +55,7 @@ export async function loadCommitments(
     const date = t.due_on ?? t.occurred_on;
     items.push({
       key: `tx:${t.id}`,
+      transactionId: t.id,
       date,
       kind: t.kind,
       description: t.description,

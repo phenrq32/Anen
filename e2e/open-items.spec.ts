@@ -42,6 +42,10 @@ test("a receber e a pagar: registar, editar, liquidar e eliminar na própria pá
   await main.getByLabel(/^Valor/).fill("1.250,40");
   await main.getByLabel("Descrição", { exact: true }).fill("Renda de dezembro");
   await main.getByLabel("Vencimento").fill("2026-12-08");
+  // Sem escolher se é a receber ou a pagar, não grava (antes ficava "a pagar" sem a pessoa reparar)
+  await main.getByRole("button", { name: "Guardar" }).click();
+  await expect(main.getByText("Escolha se é a receber (entra dinheiro) ou a pagar (sai dinheiro).")).toBeVisible();
+  await main.getByText("A pagar (sai dinheiro)", { exact: true }).click();
   await main.getByRole("button", { name: "Guardar" }).click();
   await expect(main.getByText("Movimento registado.")).toBeVisible();
   const payables = main.getByRole("region", { name: "A pagar" });
@@ -72,8 +76,12 @@ test("a receber e a pagar: registar, editar, liquidar e eliminar na própria pá
 
   // Marcar como recebido
   page.once("dialog", (d) => d.accept());
-  await main.getByRole("region", { name: "A receber" }).getByRole("button", { name: "Marcar como liquidado" }).click();
+  await main.getByRole("region", { name: "A receber" }).getByRole("button", { name: "Marcar como recebido" }).click();
   await expect(main.getByText("Trabalho para cliente")).toHaveCount(0);
+  // O valor recebido SOMA ao saldo da conta (800 €, dos quais 300 € já tinham entrado)
+  await page.goto("/financas/contas");
+  await expect(main.getByText(/800,00\s€/).first()).toBeVisible();
+  await page.goto("/financas/em-aberto");
 
   // Eliminar
   page.once("dialog", (d) => d.accept());
