@@ -366,6 +366,39 @@ export async function markSettledAction(_: FormState, formData: FormData): Promi
   return ok();
 }
 
+/** Pagamento parcial (QA-10): soma o valor recebido ou pago agora ao já liquidado, sem passar do total. */
+export async function settlePartAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const ctx = await writableScope();
+  if ("error" in ctx) return ctx.error;
+  const { m, session, scope } = ctx;
+  const id = formString(formData, "id");
+  const { data: tx } = await session.supabase
+    .from("transactions")
+    .select("amount_minor, settled_minor, account_id, kind")
+    .eq("id", id)
+    .eq(scope.column, scope.value)
+    .maybeSingle();
+  if (!tx) return { status: "error", message: m.errors.forbidden };
+  const account = await accountCurrency(session, tx.account_id);
+  if (!account) return { status: "error", message: m.errors.account_invalid };
+  const total = BigInt(tx.amount_minor);
+  const already = BigInt(tx.settled_minor);
+  const part = parseAmountInput(formString(formData, "part"), account.minorUnit);
+  if (part === null || part <= 0n || part > total - already) return { status: "error", fieldErrors: { part: m.errors.part_invalid } };
+  const { data: updated, error } = await session.supabase
+    .from("transactions")
+    .update({ settled_minor: Number(already + part) })
+    .eq("id", id)
+    .eq(scope.column, scope.value)
+    .eq("settled_minor", tx.settled_minor) // outra liquidação ao mesmo tempo não se perde
+    .select("id");
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  if (!updated?.length) return { status: "error", message: m.errors.generic };
+  refresh();
+  return ok(tx.kind === "income" ? m.finance.open.partReceivedSaved : m.finance.open.partPaidSaved);
+}
+
 // ---------------------------------------------------------------------------
 // Centros de custo (permissão business.write)
 // ---------------------------------------------------------------------------

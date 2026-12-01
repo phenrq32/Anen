@@ -4,7 +4,10 @@
 - Correção: ao marcar como liquidado um valor a receber, o saldo descia em vez de subir. Causa: o formulário "Em aberto" assumia "despesa" quando não se escolhia o tipo. Agora é obrigatório escolher "A receber (entra dinheiro)" ou "A pagar (sai dinheiro)" (erro `kind_required`), e o botão diz "Marcar como recebido" ou "Marcar como pago" conforme o tipo.
 - Calendário no telemóvel: grelha do mês compacta com pontos nos dias com compromissos (toque leva à lista do dia), navegação numa linha, valores a receber a verde e liquidação direta na lista.
 - Auditoria no iPhone 13 de 35 páginas em pessoal e empresa: sem erros de consola, de página ou HTTP, e sem deslocamento horizontal.
-- Sem migrations.
+- Pagamento parcial (QA-10): em "A receber e a pagar", "Recebi uma parte" / "Paguei uma parte" regista só o valor recebido ou pago agora, sem editar o movimento e sem passar do que falta.
+- IA (QA-15): a resposta tem um tempo total de 95 s, abaixo do limite de 120 s da função na Vercel. Se o fornecedor demorar, aparece "O serviço de IA não respondeu" em vez do ecrã genérico de erro.
+- Retirada a integração do Stripe preparada nesta versão (decisão do dono da app; nunca foi publicada).
+- Sem migrations. Testes: unitários a passar; E2E `open-items`, `installments`, `business-today`, `business`, `personal-today`, `purchases-inventory`, `quotes`, `quote-discounts` e `review-settings` a passar (desktop e telemóvel) localmente contra a base de produção.
 
 ## [0.34.0] · 27/11/2026 · Dual Workspace, Fases 7 a 9 (e revisão da Fase 10)
 - Fase 7, transferências entre ambientes (migration 3500, aprovada): Finanças → Transferências cria a saída num espaço e a entrada no outro com a mesma referência, numa só operação, depois de rever e confirmar. Permissão nos dois lados, sem duplicados, reversão por compensação e movimentos bloqueados. A ANEN não classifica a natureza fiscal; cada lado escolhe a sua categoria.

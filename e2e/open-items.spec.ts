@@ -74,6 +74,17 @@ test("a receber e a pagar: registar, editar, liquidar e eliminar na própria pá
   await page.goto("/financas/em-aberto");
   await expect(main.getByRole("region", { name: "A pagar" }).getByText("1300,00 €").first()).toBeVisible();
 
+  // Recebi uma parte (QA-10): não passa do que falta; o valor em aberto desce
+  const rec = main.getByRole("region", { name: "A receber" });
+  await rec.getByText("Recebi uma parte").click();
+  await rec.getByLabel("Quanto recebeu agora").fill("600");
+  await rec.getByRole("button", { name: "Registar" }).click();
+  await expect(rec.getByText("Indique um valor maior que zero e que não passe do valor em falta.")).toBeVisible();
+  await rec.getByLabel("Quanto recebeu agora").fill("200");
+  await rec.getByRole("button", { name: "Registar" }).click();
+  await expect(main.getByText("Recebimento parcial registado.")).toBeVisible();
+  await expect(main.getByRole("region", { name: "A receber" }).getByText("300,00 €").first()).toBeVisible();
+
   // Marcar como recebido
   page.once("dialog", (d) => d.accept());
   await main.getByRole("region", { name: "A receber" }).getByRole("button", { name: "Marcar como recebido" }).click();

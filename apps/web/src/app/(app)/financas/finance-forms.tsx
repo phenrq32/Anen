@@ -18,6 +18,7 @@ import {
   saveAccountAction,
   saveBudgetAction,
   saveCategoryAction,
+  settlePartAction,
   saveCostCenterAction,
   saveGoalAction,
   saveRecurringAction,
@@ -481,6 +482,37 @@ export function TransactionForm(props: {
         </>
       )}
     </ActionForm>
+  );
+}
+
+/** "Recebi uma parte" / "Paguei uma parte": regista um pagamento parcial sem editar o movimento. */
+export function SettlePartForm({ m, id, kind, outstanding }: { m: Messages; id: string; kind: TransactionKind; outstanding: string }) {
+  const t = m.finance.open;
+  return (
+    <details className="group w-full">
+      <summary className="cursor-pointer list-none text-right text-sm text-muted underline-offset-4 hover:text-paper hover:underline">
+        {kind === "income" ? t.partReceived : t.partPaid}
+      </summary>
+      <ActionForm action={settlePartAction} className="mt-3 gap-3 rounded-xl border border-line p-3">
+        {(state) => (
+          <>
+            <input type="hidden" name="id" value={id} />
+            <Field
+              name="part"
+              label={kind === "income" ? t.partReceivedAmount : t.partPaidAmount}
+              hint={format(t.partHint, { amount: outstanding })}
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              {...(state.fieldErrors?.part ? { error: state.fieldErrors.part } : {})}
+            />
+            <SubmitButton pendingLabel={m.common.saving} variant="secondary">
+              {t.partSave}
+            </SubmitButton>
+          </>
+        )}
+      </ActionForm>
+    </details>
   );
 }
 

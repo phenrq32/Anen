@@ -5,6 +5,11 @@ import { generate, visibleText, type GeminiContent } from "./gemini";
 import { aiContextOf, runTool, toolDeclarationsFor, type Source, type ToolContext } from "./tools";
 
 const MAX_ROUNDS = 5;
+/**
+ * Tempo total para responder. A página da IA tem maxDuration = 120 s; acima disso a Vercel corta a função e a pessoa
+ * via o ecrã genérico de erro (QA-15). Com folga, a resposta termina antes com "o serviço de IA não respondeu".
+ */
+export const AGENT_BUDGET_MS = 95_000;
 
 export interface AgentAnswer {
   text: string;
@@ -64,6 +69,7 @@ export async function runAgent(
   let inputTokens = 0;
   let outputTokens = 0;
   let model = "";
+  const deadline = Date.now() + AGENT_BUDGET_MS;
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
     const res = await generate({
@@ -72,6 +78,7 @@ export async function runAgent(
       // Na última volta já não oferece ferramentas: obriga a responder com o que tem.
       tools: round < MAX_ROUNDS ? toolDeclarationsFor(aiContextOf(ctx)) : [],
       apiKey: config.apiKey,
+      deadline,
       models: model ? [model, ...config.models.filter((m) => m !== model)] : config.models,
       ...(fetchImpl ? { fetchImpl } : {}),
     });

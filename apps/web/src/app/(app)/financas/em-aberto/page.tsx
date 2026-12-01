@@ -8,7 +8,7 @@ import { categoryLabel, financeScope, loadFinanceBasics, loadInstallmentCounts, 
 import { getI18n } from "@/lib/i18n";
 import { requireOnboardedSession } from "@/lib/session";
 import { markSettledAction } from "../actions";
-import { DeleteTransactionButton, TransactionForm } from "../finance-forms";
+import { DeleteTransactionButton, SettlePartForm, TransactionForm } from "../finance-forms";
 
 export const metadata: Metadata = { title: "A receber e a pagar" };
 
@@ -152,6 +152,7 @@ export default async function OpenItemsPage({ searchParams }: { searchParams: Pr
                               {m.finance.open.edit}
                             </ButtonLink>
                             <DeleteTransactionButton m={m} id={t.id} />
+                            <SettlePartForm m={m} id={t.id} kind={t.kind} outstanding={fmt(outstanding(t), t.currency_code)} />
                           </div>
                         ) : null}
                       </li>
