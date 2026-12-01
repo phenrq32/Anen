@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0] · 01/12/2026 · Correções no telemóvel e assinaturas com Stripe
+- Correção: ao marcar como liquidado um valor a receber, o saldo descia em vez de subir. Causa: o formulário "Em aberto" assumia "despesa" quando não se escolhia o tipo. Agora é obrigatório escolher "A receber (entra dinheiro)" ou "A pagar (sai dinheiro)" (erro `kind_required`), e o botão diz "Marcar como recebido" ou "Marcar como pago" conforme o tipo.
+- Calendário no telemóvel: grelha do mês compacta com pontos nos dias com compromissos (toque leva à lista do dia), navegação numa linha, valores a receber a verde e liquidação direta na lista.
+- Auditoria no iPhone 13 de 35 páginas em pessoal e empresa: sem erros de consola, de página ou HTTP, e sem deslocamento horizontal.
+- Assinaturas com Stripe (migration 3700): Stripe Checkout em modo subscrição, em EUR e BRL, mensal ou anual, ao preço de `plan_prices`. O webhook `/api/billing/stripe` verifica a assinatura do Stripe; as funções da base de dados exigem o segredo da cobrança e um valor pago que cubra o preço. As renovações estendem o período e o cancelamento mantém o plano até ao fim do período pago. "Gerir assinatura" abre o portal do cliente do Stripe. Sem chaves do Stripe configuradas, a página dos planos continua com os meios anteriores.
+- Testes: 582 unitários (`stripe-billing.test.ts`, `lib/stripe.test.ts`); E2E `open-items`, `installments`, `business` e `business-today` atualizados.
+
 ## [0.34.0] · 27/11/2026 · Dual Workspace, Fases 7 a 9 (e revisão da Fase 10)
 - Fase 7, transferências entre ambientes (migration 3500, aprovada): Finanças → Transferências cria a saída num espaço e a entrada no outro com a mesma referência, numa só operação, depois de rever e confirmar. Permissão nos dois lados, sem duplicados, reversão por compensação e movimentos bloqueados. A ANEN não classifica a natureza fiscal; cada lado escolhe a sua categoria.
 - Fase 8, IA por espaço: `PERSONAL_AI_CONTEXT` e `BUSINESS_AI_CONTEXT`, cada um com as suas ferramentas, recusadas no servidor fora do contexto; nova ferramenta pessoal de orçamento e objetivos; a IA indica a origem e a data dos dados.

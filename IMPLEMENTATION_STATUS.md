@@ -3,7 +3,7 @@
 Estados: Não iniciado · Em desenvolvimento · Implementado · Testado · Aprovado · Bloqueado.
 "Testado" = coberto por testes automáticos que passam (unitários/RLS e E2E em produção). "Aprovado" exige validação humana, e nada está aprovado ainda.
 
-_Atualizado em 24/11/2026 (modelos de orçamento com preços)._ Produção: **https://anen-five.vercel.app** (Vercel + Supabase eu-west-1).
+_Atualizado em 01/12/2026 (correções no telemóvel e assinaturas com Stripe)._ Produção: **https://anen-five.vercel.app** (Vercel + Supabase eu-west-1).
 
 ## Fase 1: Fundação
 
@@ -177,7 +177,7 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Centro de inteligência: recomendações determinísticas (7 ou 30 dias vs. período anterior) com dados, impacto, prioridade e confiança, em todos os planos | Implementado | `intelligence.test.ts` (motor); E2E `intelligence.spec.ts` por correr em produção |
 | Resumo da ANEN AI por período, guardado (`ai_digests`), Pro e Max | Implementado | `ai-digests.test.ts` (RLS); E2E por correr |
 | Resumos enviados automaticamente (email ou push) | Bloqueado | Falta um serviço de email; o resumo é gerado a pedido |
-| Cobrança dos planos | Bloqueado | Conta Stripe (ou alternativa) e preços |
+| Cobrança dos planos com Stripe (EUR e BRL) | Implementado | Migration 3700, `stripe-billing.test.ts`, `lib/stripe.test.ts`. Falta o dono da app configurar as chaves e o webhook do Stripe na Vercel; sem pagamento real testado |
 
 ## Faturação certificada (Portugal, via InvoiceXpress)
 

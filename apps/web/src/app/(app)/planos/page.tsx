@@ -6,7 +6,8 @@ import { getI18n } from "@/lib/i18n";
 import { infinitePayHandle } from "@/lib/infinitepay";
 import { currentPlanLimits, PLAN_LIMIT_KEYS } from "@/lib/plan-limits";
 import { can, requireOnboardedSession } from "@/lib/session";
-import { BuyButton } from "./buy-button";
+import { stripeConfigured } from "@/lib/stripe";
+import { BuyButton, ManageSubscriptionButton } from "./buy-button";
 
 export const metadata: Metadata = { title: "Planos" };
 
@@ -27,8 +28,8 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     session.supabase.from("plan_prices").select("plan_key, currency_code, months, price_minor, valid_from").lte("valid_from", new Date().toISOString().slice(0, 10)).order("valid_from", { ascending: false }),
     session.supabase.from("plans").select("key, name, ai_daily_limit").order("position"),
     org
-      ? session.supabase.from("subscriptions").select("plan_key, current_period_end, source").eq("organization_id", org).eq("status", "active")
-      : session.supabase.from("subscriptions").select("plan_key, current_period_end, source").eq("owner_user_id", session.user.id).eq("status", "active"),
+      ? session.supabase.from("subscriptions").select("plan_key, current_period_end, source, stripe_subscription_id").eq("organization_id", org).eq("status", "active")
+      : session.supabase.from("subscriptions").select("plan_key, current_period_end, source, stripe_subscription_id").eq("owner_user_id", session.user.id).eq("status", "active"),
     session.supabase.from("admin_users").select("user_id").eq("user_id", session.user.id).maybeSingle(),
   ]);
   const { data: limitRows } = await session.supabase.from("plan_limits").select("plan_key, limit_key, value, valid_from, source");
@@ -39,6 +40,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const canBuy = !session.active || can(session.active, "organization.update");
   const brazilReady = market === "BRL" && Boolean(infinitePayHandle());
   const portugalReady = Boolean(process.env.BILLING_IBAN);
+  const stripeReady = stripeConfigured();
+  // Assinatura recorrente no Stripe: muda-se e cancela-se no portal, não com um novo pagamento.
+  const stripeManaged = active?.source === "stripe" && Boolean(active.stripe_subscription_id);
   const money = (minor: number) => formatMoney(BigInt(minor), market, 2, locale);
   const chip = (on: boolean) => cx("inline-flex h-9 items-center rounded-full border px-3.5 text-sm transition-colors", on ? "border-brand/40 bg-brand/10 text-paper" : "border-line text-muted hover:text-paper");
   const href = (next: { moeda?: Market; periodo?: string }) => {
@@ -68,6 +72,12 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         </Alert>
       ) : null}
       {!canBuy ? <Alert tone="info">{t.orgOwnersOnly}</Alert> : null}
+      {stripeManaged && canBuy ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
+          <p className="text-sm text-muted">{t.manageHint}</p>
+          {stripeReady ? <ManageSubscriptionButton m={m} /> : null}
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         <Link href={href({ periodo: "mensal" })} className={chip(months === 1)} aria-current={months === 1 ? "page" : undefined}>{t.monthly}</Link>
@@ -125,7 +135,16 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
                   </li>
                 ) : null}
               </ul>
-              {c.key === "free" ? null : !canBuy ? null : market === "EUR" ? (
+              {c.key === "free" ? null : !canBuy ? null : stripeManaged ? null : stripeReady ? (
+                <BuyButton
+                  m={m}
+                  plan={c.key}
+                  months={months}
+                  stripeCurrency={market}
+                  label={isCurrent ? t.renew : currentKey === "max" && c.key === "pro" ? t.switchDown : format(t.subscribe, { plan: c.name })}
+                  {...(currentKey === "max" && c.key === "pro" ? { confirmMessage: t.downgradeWarning } : {})}
+                />
+              ) : market === "EUR" ? (
                 portugalReady ? (
                   <BuyButton
                     m={m}
@@ -153,7 +172,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
           );
         })}
       </div>
-      <p className="text-xs text-subtle">{market === "BRL" ? t.brazilNote : t.portugalNote}</p>
+      <p className="text-xs text-subtle">{stripeReady ? t.stripeNote : market === "BRL" ? t.brazilNote : t.portugalNote}</p>
     </>
   );
 }
