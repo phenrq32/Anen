@@ -76,7 +76,7 @@ export function QuickAdd({
       </button>
       <dialog
         ref={dialog}
-        className="m-auto w-[min(560px,calc(100vw-32px))] rounded-xl border border-line bg-surface p-0 text-paper backdrop:bg-black/70 backdrop:backdrop-blur-sm open:animate-[dialog-in_180ms_ease-out]"
+        className="m-auto max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-0 text-paper backdrop:bg-black/70 backdrop:backdrop-blur-sm open:animate-[dialog-in_180ms_ease-out]"
         aria-labelledby="quick-add-title"
       >
         <form
@@ -103,8 +103,8 @@ export function QuickAdd({
           ) : null}
           <TransactionFields m={m} accounts={accounts} categories={categories} defaults={{ date: today }} errors={state.fieldErrors} compact memory={memory} />
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-subtle">{m.finance.tx.shortcutHint}</span>
-            <div className="flex gap-2">
+            <span className="hidden text-xs text-subtle lg:inline">{m.finance.tx.shortcutHint}</span>
+            <div className="ml-auto flex gap-2">
               <Button type="button" variant="ghost" onClick={() => dialog.current?.close()}>
                 {m.common.close}
               </Button>

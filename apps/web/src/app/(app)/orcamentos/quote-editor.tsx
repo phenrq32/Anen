@@ -114,7 +114,7 @@ export function QuoteEditor({
     "h-10 w-full min-w-0 rounded-md border border-line bg-ink px-2.5 text-sm text-paper focus:border-brand focus:outline-none disabled:opacity-70 aria-[invalid=true]:border-danger";
 
   return (
-    <ActionForm action={saveQuoteAction} className="gap-6">
+    <ActionForm action={saveQuoteAction} className={cx("gap-6", !readOnly && "max-xl:pb-20")}>
       {(state) => (
         <fieldset disabled={readOnly} className="grid gap-6 xl:grid-cols-[1fr_320px]">
           <input type="hidden" name="id" value={quote.id} />
