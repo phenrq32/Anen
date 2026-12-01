@@ -121,7 +121,7 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 | Tabela / função | Notas |
 |---|---|
 | `plans` | `free`, `pro`, `max` com `ai_daily_limit` (0, 25, 100). Leitura para autenticados; escrita só por `admin_set_ai_limit` (administradores da plataforma). |
-| `subscriptions` | Plano por âmbito (pessoa ou organização), uma ativa por âmbito, `current_period_end` opcional, `source` manual/stripe. Sem cobrança ainda: `admin_set_plan` (administradores). Membros veem a da organização. Auditado. Com Stripe (migration 3700): `stripe_customer_id` e `stripe_subscription_id`, só escritos por `billing_stripe_paid`, `billing_stripe_renewed` e `billing_stripe_ended` (segredo da cobrança). |
+| `subscriptions` | Plano por âmbito (pessoa ou organização), uma ativa por âmbito, `current_period_end` opcional, `source` manual/stripe. Sem cobrança ainda: `admin_set_plan` (administradores). Membros veem a da organização. Auditado. |
 | `private.current_plan` | Plano em vigor (sem subscrição ativa e dentro do prazo = Free). |
 | `ai_conversations`, `ai_messages` | Privadas de quem pergunta; as de organização só enquanto for membro ativo. `ai_messages.sources` (ligações geradas pelas ferramentas, não pelo modelo) e `tools`. |
 | `ai_consents` | A pessoa aceita o envio da pergunta e dos dados consultados ao fornecedor do modelo. |

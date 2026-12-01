@@ -293,8 +293,6 @@ export type Database = {
           status: "active" | "canceled";
           source: "manual" | "stripe" | "infinitepay" | "bank_transfer";
           current_period_end: string | null;
-          stripe_customer_id: string | null;
-          stripe_subscription_id: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
