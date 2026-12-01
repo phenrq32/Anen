@@ -144,7 +144,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
         <h1 className="text-[26px] font-extrabold leading-tight tracking-tight sm:text-[32px]">{title}</h1>
         {description ? <p className="max-w-2xl text-[15px] text-muted">{description}</p> : null}
       </div>
-      {actions ? <div className="flex gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
   );
 }

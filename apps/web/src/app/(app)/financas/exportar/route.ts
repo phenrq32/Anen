@@ -31,6 +31,9 @@ export async function GET(request: NextRequest) {
   if (account && UUID.test(account)) query = query.eq("account_id", account);
   if (category && UUID.test(category)) query = query.eq("category_id", category);
   if (kind === "income" || kind === "expense") query = query.eq("kind", kind);
+  // Mesma procura da lista de movimentos: o ficheiro exportado tem o que a pessoa está a ver.
+  const search = (params.get("q") ?? "").slice(0, 80);
+  if (search) query = query.ilike("description", `%${search.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
   const [{ data, error }, basics] = await Promise.all([query, loadFinanceBasics(session.supabase, scope)]);
   if (error) return new NextResponse(null, { status: 500 });
 
