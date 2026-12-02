@@ -38,8 +38,10 @@ test("planos: preços do Brasil e de Portugal, mensal e anual, e checkout da Inf
   await expect(main.getByText(/R\$\s?299,00|299,00\sR\$/)).toBeVisible();
   await page.goto("/planos?moeda=EUR&periodo=mensal");
   await expect(main.getByText(/7,99\s€/)).toBeVisible();
-  // Com o IBAN configurado, Portugal também tem o botão de assinar (por transferência).
+  // Portugal: cartão pela InfinitePay (cobrado em reais, ao preço do Brasil) e transferência por IBAN em euros.
   await expect(main.getByRole("button", { name: "Assinar Max" })).toBeVisible();
+  await expect(main.getByText(/a InfinitePay cobra em reais: (R\$\s?29,90|29,90\sR\$)/)).toBeVisible();
+  await expect(main.getByRole("button", { name: "Pagar por transferência (IBAN)" }).first()).toBeVisible();
 
   // Brasil: "Assinar Pro" abre o checkout da InfinitePay (não pagamos).
   await page.goto("/planos?moeda=BRL&periodo=mensal");

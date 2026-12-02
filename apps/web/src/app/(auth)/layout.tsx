@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ConfigMissing } from "@/components/config-missing";
 import { Logo } from "@/components/ui";
 import { getPublicEnv } from "@/lib/env";
@@ -21,8 +22,14 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         </svg>
       </aside>
       <div className="flex flex-col justify-center px-4 py-10 sm:px-10">
-        <Logo className="mb-10 h-7 w-auto self-start lg:hidden" />
+        <Link href="/" aria-label={m.legal.nav.home} className="mb-10 self-start rounded-lg lg:hidden">
+          <Logo className="h-7 w-auto" />
+        </Link>
         <div className="mx-auto w-full max-w-sm">{children}</div>
+        <nav aria-label={m.legal.nav.terms} className="mx-auto mt-10 flex w-full max-w-sm gap-5 text-sm text-subtle">
+          <Link href="/privacidade" className="underline-offset-4 hover:text-paper hover:underline">{m.legal.nav.privacy}</Link>
+          <Link href="/termos" className="underline-offset-4 hover:text-paper hover:underline">{m.legal.nav.terms}</Link>
+        </nav>
       </div>
     </main>
   );

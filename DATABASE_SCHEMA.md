@@ -136,6 +136,23 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 | `fiscal_documents` | Cópia local dos documentos emitidos no InvoiceXpress: fatura, fatura-recibo, fatura simplificada, nota de crédito, guia de transporte e de remessa. `provider_id`, `proprietary_uid` (idempotência), `sequence_number`, `atcud`, `saft_hash`, `at_doc_code` (código AT das guias), cliente (fotografia), ligações a contacto, orçamento, projeto, movimento e documento de origem. Depois de emitido, o conteúdo fica bloqueado; estados draft → final/settled → canceled (com motivo). Só os rascunhos se apagam. |
 | `fiscal_document_lines` | Linhas (nome ≤ 60, quantidade, preço, IVA, desconto, artigo de stock); bloqueadas depois de emitido. |
 
+## Planos pagos (migrations 2500 e 2600)
+
+| Tabela / função | Notas |
+|---|---|
+| `plan_prices` | Preço por plano, moeda (BRL, EUR), período (1 ou 12 meses) e data de início. Mudar um preço é inserir uma linha. Só leitura para autenticados. |
+| `billing_orders` | Pedidos (`order_nsu` `anen-XXXXXXXXXXXX`), valor SEMPRE da tabela de preços, `provider` `infinitepay` (só BRL, também para clientes de Portugal) ou `bank_transfer`. Lidos pelo dono, por quem gere a organização e por administradores da plataforma. |
+| `create_billing_order` | Cria o pedido (pessoal, ou organização com `organization.update`). |
+| `billing_confirm` | Só com o segredo `billing` (`private.app_secrets`), depois de o servidor confirmar com a InfinitePay; exige o valor completo; idempotente. |
+| `admin_confirm_billing` | Administrador da plataforma confirma uma transferência IBAN. |
+
+## Apagar conta e organização (migrations 2200 e 2700)
+
+| Função | Notas |
+|---|---|
+| `delete_my_account`, `delete_organization` | Apagam em cascata (confirmação por email ou nome). |
+| `account_deletion_files`, `organization_deletion_files` | Devolvem os caminhos dos anexos no Storage que vão ficar órfãos, com as mesmas regras e erros, sem apagar nada. O servidor apaga esses ficheiros pela API do Storage e só depois chama as funções acima. |
+
 ## Próximas fases
 
 As tabelas de finanças, orçamentos, custos, fiscalidade, marketplace, CRM, assinaturas, IA e administração listadas no prompt mestre serão criadas por migration em cada fase, sempre com `organization_id`, RLS por `has_org_permission` e auditoria.

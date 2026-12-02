@@ -476,6 +476,8 @@ export type Database = {
       };
       delete_my_account: { Args: { p_confirm_email: string }; Returns: undefined };
       delete_organization: { Args: { p_org: string; p_confirm_name: string }; Returns: undefined };
+      account_deletion_files: { Args: Record<string, never>; Returns: string[] };
+      organization_deletion_files: { Args: { p_org: string }; Returns: string[] };
       produce_recipe: { Args: { p_recipe_id: string; p_portions: string; p_occurred_on?: string | null; p_notes?: string | null }; Returns: string };
       finance_report: { Args: { p_org: string | null; p_from: string; p_to: string }; Returns: FinanceReportRow[] };
       ai_status: { Args: { p_org?: string | null }; Returns: AiStatus[] };

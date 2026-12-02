@@ -18,6 +18,7 @@ import { errorMessage, translateFieldErrors } from "@/lib/errors";
 import { formString, type FormState } from "@/lib/form";
 import { getI18n, setLocaleCookie } from "@/lib/i18n";
 import { requireOnboardedSession, requireSession } from "@/lib/session";
+import { removeStoredFiles } from "@/lib/storage";
 
 const ok = (message?: string, data?: Record<string, string>): FormState => ({
   status: "success",
@@ -247,6 +248,10 @@ export async function deleteMyAccountAction(_: FormState, formData: FormData): P
   if (email.toLowerCase() !== (session.user.email ?? "").toLowerCase()) {
     return { status: "error", fieldErrors: { confirmEmail: m.errors.confirmation_mismatch } };
   }
+  // Os ficheiros do Storage não saem em cascata: apagar primeiro os que vão ficar órfãos (mesmas regras e erros).
+  const files = await session.supabase.rpc("account_deletion_files");
+  if (files.error) return { status: "error", message: errorMessage(m, files.error) };
+  await removeStoredFiles(session.supabase, files.data ?? []);
   const { error } = await session.supabase.rpc("delete_my_account", { p_confirm_email: email });
   if (error) return { status: "error", message: errorMessage(m, error) };
   await session.supabase.auth.signOut().catch(() => undefined);
@@ -273,6 +278,9 @@ export async function deleteOrganizationAction(_: FormState, formData: FormData)
   if (name.trim() !== session.active.organization.name.trim()) {
     return { status: "error", fieldErrors: { confirmName: m.errors.confirmation_mismatch } };
   }
+  const files = await session.supabase.rpc("organization_deletion_files", { p_org: session.active.organization.id });
+  if (files.error) return { status: "error", message: errorMessage(m, files.error) };
+  await removeStoredFiles(session.supabase, files.data ?? []);
   const { error } = await session.supabase.rpc("delete_organization", { p_org: session.active.organization.id, p_confirm_name: name });
   if (error) return { status: "error", message: errorMessage(m, error) };
   revalidatePath("/", "layout");

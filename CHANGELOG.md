@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.0] · 02/12/2026 · Lançamento: planos pagos, páginas públicas e privacidade
+- Planos pagos (migration 2500): preços em dados (Pro e Max, mensal e anual, R$ e €). Brasil: checkout da InfinitePay (Pix ou cartão); o plano só ativa depois de confirmar o pagamento e o valor com `payment_check`. Sem renovação automática.
+- Portugal: dois caminhos, lado a lado. Cartão pela InfinitePay, cobrado em reais ao preço do Brasil (a página diz o valor em reais e que o banco converte), ou transferência IBAN em euros, confirmada por um administrador em `/planos/admin` (migration 2600 inclui as receitas por período).
+- Página inicial pública para visitantes, política de privacidade e termos de utilização (pt-PT e pt-BR) com os fornecedores reais (Supabase, Vercel, Google Gemini, InfinitePay, InvoiceXpress, serviços de push). A entidade responsável vem das variáveis `LEGAL_*`; sem elas, a página diz que os dados ainda não foram publicados. Ligações no cadastro, no login e no rodapé. `robots.txt` e `sitemap.xml` só com as páginas públicas.
+- Apagar a conta ou a organização passa a apagar também os ficheiros anexados no Storage (`account_deletion_files`, `organization_deletion_files`, migration 2700, com as mesmas regras e erros das funções que apagam).
+- `.env.example` completo (push, cobrança, IBAN, entidade responsável).
+- Testes: 396 unitários; E2E novo `public-pages.spec.ts` e `billing.spec.ts` atualizado.
+
 ## [0.22.0] · 23/11/2026 · App instalável, notificações push, importador e mais
 - App instalável (PWA, grátis, sem lojas): manifesto com atalhos, ícones (incluindo adaptável e iPhone), service worker que nunca guarda páginas nem dados no aparelho (só ficheiros públicos), página "sem ligação", botão "Instalar" (Android/computador) e passos para o iPhone, no painel e em Definições → App no telemóvel.
 - Notificações push: inscrição por aparelho (`push_subscriptions`), envio diário às 07:15 UTC pela rotina `/api/push/dispatch` (Vercel Cron) com um segredo próprio que só dá acesso a `push_claim_batch`/`push_report` (sem chave de serviço no servidor), notificação de teste. Migration 2400.

@@ -1,5 +1,23 @@
 # Deploy
 
+## Lançamento (02/12/2026): passos por ordem
+
+1. **Migrations** (Windows PowerShell, na raiz do repositório):
+   ```powershell
+   $env:SUPABASE_ACCESS_TOKEN = "<token pessoal do Supabase>"
+   ./scripts/apply-migrations.ps1 -ProjectRef qkmaejqbpmsnhpdqizev
+   ```
+   Aplica só as que faltam (a nova é `20261202002700_deletion_files`).
+2. **Segredos gerados pela base de dados.** No SQL Editor do Supabase:
+   ```sql
+   select key, value from private.app_secrets where key in ('billing', 'push_dispatch');
+   ```
+   Copiar `billing` para `BILLING_SECRET` e `push_dispatch` para `PUSH_DISPATCH_SECRET` na Vercel. **Sem `BILLING_SECRET` igual, os pagamentos da InfinitePay nunca ativam o plano.**
+3. **Variáveis na Vercel** (Production), todas em `.env.example`: `INFINITEPAY_HANDLE`, `BILLING_WEBHOOK_TOKEN` (`openssl rand -hex 32`), `BILLING_SECRET`, `BILLING_IBAN`, `BILLING_IBAN_NAME`, `LEGAL_ENTITY_NAME`, `LEGAL_ENTITY_TAX_ID`, `LEGAL_ENTITY_ADDRESS`, `LEGAL_CONTACT_EMAIL`, e as do push (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`, `PUSH_DISPATCH_SECRET`).
+4. **Deploy:** `vercel deploy --prod` (na raiz, projeto `anen`). As variáveis `NEXT_PUBLIC_*` e o `robots.txt`/`sitemap.xml` são lidos no build: fazer o deploy depois de as definir.
+5. **Verificar:** abrir `/`, `/privacidade` e `/termos` sem sessão; fazer um pagamento real pelo valor mais baixo (Pro mensal) com Pix e confirmar que o plano ativa; correr os E2E (`npx playwright test`).
+6. **Antes de anunciar:** revisão jurídica da política e dos termos; decidir como faturar as vendas dos planos (fatura em PT, NFS-e no BR).
+
 ## Estado atual (16/11/2026)
 
 - Web: **https://anen-five.vercel.app** (projeto Vercel `anen`, time `anen1`, root `apps/web`). O deploy é feito pela CLI (`vercel deploy --prod`), porque a ligação ao GitHub para deploy automático exige que o dono ligue a conta GitHub na Vercel.
@@ -45,4 +63,4 @@ Nunca partilhar a base de dados entre ambientes.
 - [ ] SMTP próprio com SPF/DKIM
 - [ ] Backups/PITR ativos
 - [ ] Domínio próprio com HTTPS
-- [ ] Política de privacidade e termos publicados (RGPD/LGPD)
+- [x] Política de privacidade e termos publicados (RGPD/LGPD) — falta a revisão jurídica e as variáveis `LEGAL_*`

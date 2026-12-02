@@ -1,4 +1,5 @@
 import type { Messages } from "./pt-PT";
+import { legalBR } from "./legal-pt-BR";
 
 export const ptBR: Messages = {
   common: {
@@ -1098,10 +1099,12 @@ export const ptBR: Messages = {
     checkoutItem: "ANEN {plan} · {months} mês(es)",
     checkoutFailed: "Não foi possível abrir o pagamento agora. Tente de novo em instantes.",
     unavailable: "O pagamento online ainda não está ativo.",
-    portugalSoon: "Pagamento em Portugal (transferência por IBAN) disponível em breve.",
+    portugalSoon: "O pagamento em Portugal ainda não está ativo.",
+    payByTransfer: "Pagar por transferência (IBAN)",
+    cardInReais: "No cartão, a InfinitePay cobra em reais: {amount}. Seu banco converte para euros e pode cobrar taxa de câmbio.",
     orgOwnersOnly: "Só quem pode alterar a organização (donos e administradores) pode mudar o plano dela.",
     brazilNote: "Pagamento seguro pela InfinitePay, por Pix ou cartão (até 12x). O plano ativa assim que o pagamento é confirmado e dura o período escolhido; sem renovação volta ao Free, sem perder dados.",
-    portugalNote: "Preços com IVA incluído quando aplicável. O pagamento em Portugal chega em breve.",
+    portugalNote: "Por transferência (IBAN) você paga em euros e o plano ativa quando confirmarmos a transferência (normalmente 1 dia útil). No cartão, a InfinitePay cobra em reais pelo preço do Brasil e o plano ativa assim que o pagamento é confirmado. Sem renovação automática: no fim do período volta ao Free, sem perder dados.",
     currentUntil: "Plano {plan} ativo até {date}.",
     currentUnlimited: "Plano {plan} ativo, sem data de término.",
     thanksTitle: "Pagamento confirmado",
@@ -2051,4 +2054,5 @@ export const ptBR: Messages = {
     plan_invalid: "Plano inválido.",
     question_required: "Escreva a pergunta.",
   },
+  legal: legalBR,
 };

@@ -12,6 +12,7 @@ export function BuyButton({
   label,
   confirmMessage,
   bank = false,
+  variant = "primary",
 }: {
   m: Messages;
   plan: string;
@@ -20,6 +21,7 @@ export function BuyButton({
   confirmMessage?: string;
   /** Portugal: transferência por IBAN em vez do checkout da InfinitePay. */
   bank?: boolean;
+  variant?: "primary" | "secondary";
 }) {
   return (
     <ActionForm action={bank ? startBankTransferAction : startCheckoutAction} {...(confirmMessage ? { confirmMessage } : {})}>
@@ -27,7 +29,7 @@ export function BuyButton({
         <>
           <input type="hidden" name="plan" value={plan} />
           <input type="hidden" name="months" value={String(months)} />
-          <SubmitButton pendingLabel={m.billing.opening} className="w-full">
+          <SubmitButton pendingLabel={m.billing.opening} variant={variant} className="w-full">
             {label}
           </SubmitButton>
         </>

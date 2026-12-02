@@ -112,6 +112,10 @@ export function SignUpForm({ m, next, googleEnabled }: { m: Messages; next: stri
                   <input type="checkbox" name="acceptTerms" className="mt-0.5 size-4 accent-[#FF851B]" aria-invalid={state.fieldErrors?.acceptTerms ? true : undefined} />
                   {m.auth.signUp.acceptTerms}
                 </label>
+                <p className="flex gap-4 pl-7 text-[13px]">
+                  <a href="/termos" target="_blank" rel="noopener" className="text-paper underline underline-offset-4">{m.legal.terms.title}</a>
+                  <a href="/privacidade" target="_blank" rel="noopener" className="text-paper underline underline-offset-4">{m.legal.privacy.title}</a>
+                </p>
                 {state.fieldErrors?.acceptTerms ? <p className="text-[13px] text-danger">{state.fieldErrors.acceptTerms}</p> : null}
               </div>
               <SubmitButton pendingLabel={m.common.loading} className="w-full">
