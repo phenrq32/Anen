@@ -169,6 +169,7 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Funcionalidade | Estado | Evidência |
 |---|---|---|
 | Planos Free, Pro e Max com limites em dados; atribuição por administradores | Testado | `plans-ai.test.ts` |
+| Revisão dos planos de 02/12/2026 (proposta equilibrada): limites do Free e do Pro, 3 perguntas por dia no Free, resumos da IA só no Pro e Max | Testado | `plan-limits.test.ts`, `plans-ai.test.ts`, `ai-digests.test.ts`; migration 3800 |
 | ANEN AI só no Pro (25 perguntas/dia) e no Max (100/dia), por conta, com o limite aplicado no servidor | Testado | `plans-ai.test.ts` (trava, falha devolve a vaga, outra organização) + E2E `ai.spec.ts` |
 | Consentimento antes do primeiro uso | Testado | `plans-ai.test.ts` + E2E |
 | Assistente com ferramentas determinísticas: resumo financeiro, comparação de períodos, pendentes, duplicados, projetos, preços de fornecedores, reposição, receita necessária, orçamentos | Testado | `insights.test.ts` (motor), `gemini.test.ts` (adaptador); E2E em produção com o modelo real |

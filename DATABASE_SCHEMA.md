@@ -120,7 +120,7 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 
 | Tabela / função | Notas |
 |---|---|
-| `plans` | `free`, `pro`, `max` com `ai_daily_limit` (0, 25, 100). Leitura para autenticados; escrita só por `admin_set_ai_limit` (administradores da plataforma). |
+| `plans` | `free`, `pro`, `max` com `ai_daily_limit` (3, 25, 100, desde 02/12/2026) e `ai_digests` (resumos da IA: só Pro e Max, imposto por trigger em `ai_digests`). Leitura para autenticados; escrita só por `admin_set_ai_limit` (administradores da plataforma). |
 | `subscriptions` | Plano por âmbito (pessoa ou organização), uma ativa por âmbito, `current_period_end` opcional, `source` manual/stripe. Sem cobrança ainda: `admin_set_plan` (administradores). Membros veem a da organização. Auditado. |
 | `private.current_plan` | Plano em vigor (sem subscrição ativa e dentro do prazo = Free). |
 | `ai_conversations`, `ai_messages` | Privadas de quem pergunta; as de organização só enquanto for membro ativo. `ai_messages.sources` (ligações geradas pelas ferramentas, não pelo modelo) e `tools`. |
@@ -185,7 +185,7 @@ Detalhe em [WORKSPACE_DATA_MODEL.md](WORKSPACE_DATA_MODEL.md).
 
 | Tabela / função | Notas |
 |---|---|
-| `plan_limits` | Plano, limite (`organizations`, `members`, `projects`, `quotes_per_month`, `market_watches`), valor (null = sem limite), data de vigência e fonte. Começa tudo sem limite (decisão do dono da app, 27/11/2026). Leitura para quem tem sessão |
+| `plan_limits` | Plano, limite (`organizations`, `members`, `projects`, `quotes_per_month`, `market_watches`), valor (null = sem limite), data de vigência e fonte. Começou sem limite (27/11/2026); desde 02/12/2026 vale a proposta equilibrada (migration 3800). Leitura para quem tem sessão |
 | Gatilhos `*_plan_limit` | Antes de criar: organizações (plano da conta de quem cria), membros ativos, projetos, orçamentos do mês e índices acompanhados (plano do espaço). Erro `plan_limit_reached` |
 | `admin_set_plan_limit` | Só administradores da plataforma; cria uma nova versão em vigor a partir de hoje |
 

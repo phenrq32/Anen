@@ -19,7 +19,7 @@ const begin = (user: string, scopeOrg: string | null) =>
 const consent = (user: string) => asUser(db, user, (tx) => tx.query(`insert into public.ai_consents (user_id) values ($1)`, [user]));
 
 beforeAll(async () => {
-  db = await createTestDatabase();
+  db = await createTestDatabase({ planLimits: "real" });
   ana = await createUser(db, "ana@ai.pt");
   leo = await createUser(db, "leo@ai.pt");
   rui = await createUser(db, "rui@ai.pt");
@@ -34,10 +34,10 @@ beforeAll(async () => {
 });
 
 describe("planos", () => {
-  it("Free por omissão: sem IA; os limites estão em dados", async () => {
-    expect(await status(ana, org)).toMatchObject({ plan_key: "free", daily_limit: 0, used_today: 0, consented: false });
+  it("Free por omissão: 3 perguntas por dia; os limites estão em dados", async () => {
+    expect(await status(ana, org)).toMatchObject({ plan_key: "free", daily_limit: 3, used_today: 0, consented: false });
     const plans = await asUser(db, ana, (tx) => rows(tx, `select key, ai_daily_limit from public.plans order by position`));
-    expect(plans).toEqual([{ key: "free", ai_daily_limit: 0 }, { key: "pro", ai_daily_limit: 25 }, { key: "max", ai_daily_limit: 100 }]);
+    expect(plans).toEqual([{ key: "free", ai_daily_limit: 3 }, { key: "pro", ai_daily_limit: 25 }, { key: "max", ai_daily_limit: 100 }]);
   });
 
   it("só administradores da plataforma atribuem planos e mudam limites; ninguém escreve direto", async () => {
@@ -71,7 +71,10 @@ describe("limite diário", () => {
   it("exige consentimento e plano com IA", async () => {
     await expect(begin(ana, org)).rejects.toThrow(/ai_consent_required/);
     await consent(ana);
+    // Um plano com limite 0 não tem IA.
+    await asUser(db, admin, (tx) => tx.query(`select public.admin_set_ai_limit('free', 0)`));
     await expect(begin(ana, null)).rejects.toThrow(/ai_plan_required/);
+    await asUser(db, admin, (tx) => tx.query(`select public.admin_set_ai_limit('free', 3)`));
   });
 
   it("conta por conta (organização), em todos os membros, e para no limite", async () => {
@@ -88,8 +91,8 @@ describe("limite diário", () => {
     await begin(leo, org);
     await expect(begin(ana, org)).rejects.toThrow(/ai_daily_limit/);
     // Ninguém fecha a reserva de outra pessoa nem mexe no uso diretamente.
-    const mine = await begin(ana, null).catch(() => null);
-    expect(mine).toBeNull();
+    // O espaço pessoal (Free) tem a sua própria quota.
+    expect(await begin(ana, null)).toMatchObject({ daily_limit: 3, used_today: 1 });
     await expect(asUser(db, ana, (tx) => tx.query(`delete from public.ai_usage`))).rejects.toThrow(/permission denied/);
     expect(await asUser(db, ana, (tx) => rows(tx, `select * from public.ai_usage`))).toHaveLength(0);
     expect((await asUser(db, admin, (tx) => rows(tx, `select * from public.ai_usage`))).length).toBeGreaterThan(0);

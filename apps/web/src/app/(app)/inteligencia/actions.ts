@@ -29,6 +29,14 @@ export async function generateDigestAction(_: FormState, formData: FormData): Pr
   const today = todayIn(financeScope(session).timezone);
   const { current, previous } = rollingPeriods(today, DIGEST_DAYS[kind]);
 
+  // Os resumos são dos planos pagos (plans.ai_digests). Verifica antes de reservar a pergunta e chamar o modelo;
+  // a base de dados volta a recusar ao guardar (ai_digest_plan_required).
+  const status = await session.supabase.rpc("ai_status", { p_org: orgId });
+  const planKey = status.data?.[0]?.plan_key;
+  if (status.error || !planKey) return { status: "error", message: errorMessage(m, status.error) };
+  const plan = await session.supabase.from("plans").select("ai_digests").eq("key", planKey).maybeSingle();
+  if (plan.data?.ai_digests !== true) return { status: "error", message: m.errors.ai_digest_plan_required };
+
   const begin = await session.supabase.rpc("ai_begin_request", { p_org: orgId });
   const usage = begin.data?.[0];
   if (begin.error || !usage) return { status: "error", message: errorMessage(m, begin.error) };

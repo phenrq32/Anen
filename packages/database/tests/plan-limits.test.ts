@@ -32,9 +32,9 @@ beforeAll(async () => {
 });
 
 describe("limites dos planos", () => {
-  it("por omissão não há limites (decisão do dono da app): todos os valores são nulos e com fonte", async () => {
+  it("os limites estão em dados versionados, cada um com fonte (aqui sem valor, para os testes)", async () => {
     const r = await asUser(db, ana, (tx) => tx.query<{ value: number | null; source: string }>(`select value, source from public.plan_limits`));
-    expect(r.rows.length).toBe(15);
+    expect(r.rows.length).toBe(30);
     expect(r.rows.every((x) => x.value === null && x.source.length > 0)).toBe(true);
     for (let i = 0; i < 5; i++) await newProject(`Projeto ${i}`);
   });
@@ -84,5 +84,46 @@ describe("limites dos planos", () => {
     const r = await asUser(db, ana, (tx) => one<{ value: number }>(tx, `select value from public.plan_limits where plan_key = 'max' and limit_key = 'market_watches' and valid_from = current_date`));
     expect(r.value).toBe(50);
     await expect(asUser(db, null, (tx) => tx.query(`select 1 from public.plan_limits`))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("grelha em vigor desde 02/12/2026 (proposta equilibrada)", () => {
+  let real: PGlite;
+  let rita: string;
+  let ritaOrg: string;
+  const limitsOf = (plan: string) =>
+    asUser(real, rita, async (tx) => {
+      const r = await tx.query<{ key: string; value: number | null }>(
+        `select k as key, private_limit.value from unnest(array['organizations','members','projects','quotes_per_month','market_watches']) as k
+         cross join lateral (select l.value from public.plan_limits l where l.plan_key = $1 and l.limit_key = k and l.valid_from <= current_date order by l.valid_from desc limit 1) as private_limit`,
+        [plan],
+      );
+      return Object.fromEntries(r.rows.map((x) => [x.key, x.value]));
+    });
+  const quote = (n: number) =>
+    asUser(real, rita, (tx) => tx.query(`insert into public.quotes (organization_id, title, currency_code, number) values ($1, $2, 'EUR', 'x')`, [ritaOrg, `Orçamento ${n}`]));
+
+  beforeAll(async () => {
+    real = await createTestDatabase({ planLimits: "real" });
+    rita = await createUser(real, "rita@limites.pt");
+    ritaOrg = await asUser(real, rita, (tx) => id(tx, `select public.create_organization('business', 'Rita Lda', 'PT', 'EUR', 'Europe/Lisbon') as id`));
+  });
+
+  it("Free, Pro e Max têm os valores decididos; Max sem limites", async () => {
+    expect(await limitsOf("free")).toEqual({ organizations: 1, members: 2, projects: 5, quotes_per_month: 10, market_watches: 3 });
+    expect(await limitsOf("pro")).toEqual({ organizations: 3, members: 5, projects: null, quotes_per_month: null, market_watches: 20 });
+    expect(await limitsOf("max")).toEqual({ organizations: null, members: null, projects: null, quotes_per_month: null, market_watches: null });
+    const ai = await asUser(real, rita, (tx) => tx.query(`select key, ai_daily_limit from public.plans order by position`));
+    expect(ai.rows).toEqual([{ key: "free", ai_daily_limit: 3 }, { key: "pro", ai_daily_limit: 25 }, { key: "max", ai_daily_limit: 100 }]);
+  });
+
+  it("no Free, a segunda organização e o 11.º orçamento do mês são recusados; no Pro passam", async () => {
+    await expect(asUser(real, rita, (tx) => tx.query(`select public.create_organization('business', 'Rita Dois Lda', 'PT', 'EUR', 'Europe/Lisbon')`))).rejects.toThrow(
+      /plan_limit_reached/,
+    );
+    for (let i = 1; i <= 10; i++) await quote(i);
+    await expect(quote(11)).rejects.toThrow(/plan_limit_reached/);
+    await real.query(`insert into public.subscriptions (organization_id, plan_key) values ($1, 'pro')`, [ritaOrg]);
+    await quote(11);
   });
 });

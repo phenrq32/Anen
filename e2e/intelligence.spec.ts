@@ -72,7 +72,7 @@ test("recomendações com dados reais no Free; resumo da IA guardado no Pro", as
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
   // Free: sem resumo da IA (as recomendações continuam).
-  await expect(main.getByText(/O resumo escrito pela IA está disponível nos planos Pro e Max/)).toBeVisible();
+  await expect(main.getByText(/exclusivo dos planos Pro e Max/)).toBeVisible();
   await expect(main.getByRole("button", { name: "Gerar resumo" })).toHaveCount(0);
 
   // Pro: pede o consentimento da ANEN AI e depois gera e guarda o resumo.

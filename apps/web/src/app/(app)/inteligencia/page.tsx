@@ -50,12 +50,17 @@ export default async function IntelligencePage({ searchParams }: { searchParams:
   const aiConfigured = Boolean(geminiConfig());
   let status: AiStatus | undefined;
   let digest: AiDigest | null = null;
+  let digestsAllowed = false;
   if (aiConfigured) {
     let dq = session.supabase.from("ai_digests").select("*").eq("period_kind", kind).eq("period_to", data.current.to).eq("user_id", session.user.id);
     dq = orgId ? dq.eq("organization_id", orgId) : dq.is("organization_id", null);
     const [s, d] = await Promise.all([session.supabase.rpc("ai_status", { p_org: orgId }), dq.maybeSingle()]);
     status = s.data?.[0];
     digest = d.data ?? null;
+    if (status) {
+      const plan = await session.supabase.from("plans").select("ai_digests").eq("key", status.plan_key).maybeSingle();
+      digestsAllowed = plan.data?.ai_digests === true;
+    }
   }
 
   const chip = (active: boolean) =>
@@ -131,8 +136,11 @@ export default async function IntelligencePage({ searchParams }: { searchParams:
       <Section title={t.digest.title} description={t.digest.description}>
         {!aiConfigured || !status ? (
           <Alert tone="info">{t.digest.notConfigured}</Alert>
-        ) : status.daily_limit <= 0 ? (
-          <Alert tone="info">{t.digest.locked}</Alert>
+        ) : status.daily_limit <= 0 || !digestsAllowed ? (
+          <div className="flex flex-col items-start gap-3">
+            <Alert tone="info">{t.digest.locked}</Alert>
+            <Link href="/planos" className={buttonClass("secondary")}>{t.digest.seePlans}</Link>
+          </div>
         ) : !status.consented ? (
           <div className="flex flex-col items-start gap-3">
             <Alert tone="info">{t.digest.consent}</Alert>

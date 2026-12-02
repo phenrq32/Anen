@@ -792,6 +792,8 @@ export interface Plan {
   name: string;
   position: number;
   ai_daily_limit: number;
+  /** Resumos da ANEN AI no centro de inteligência (só planos pagos). */
+  ai_digests: boolean;
   updated_at: string;
 }
 
