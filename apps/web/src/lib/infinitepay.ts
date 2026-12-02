@@ -35,9 +35,33 @@ export async function createCheckoutLink(input: {
       items: [{ quantity: 1, price: Number(input.amountMinor), description: input.description.slice(0, 120) }],
     }),
     cache: "no-store",
-  }).catch(() => null);
-  if (!res || !res.ok) return null;
-  return findCheckoutUrl(await res.json().catch(() => null));
+  }).catch((e: unknown) => {
+    console.error("[infinitepay] links: sem resposta", e instanceof Error ? e.message : String(e));
+    return null;
+  });
+  if (!res) return null;
+  const text = await res.text().catch(() => "");
+  if (!res.ok) {
+    // Diagnóstico nos logs do servidor (QA-14). Sem o token do aviso, que vai no webhook_url.
+    console.error("[infinitepay] links: recusado", res.status, redact(text, input.webhookUrl).slice(0, 600));
+    return null;
+  }
+  const json = (() => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return null;
+    }
+  })();
+  const url = findCheckoutUrl(json);
+  if (!url) console.error("[infinitepay] links: resposta sem endereço de pagamento", redact(text, input.webhookUrl).slice(0, 600));
+  return url;
+}
+
+/** Tira dos registos o endereço do aviso (leva o token secreto). */
+function redact(text: string, webhookUrl: string): string {
+  const token = new URL(webhookUrl).searchParams.get("token");
+  return token ? text.split(token).join("[token]") : text;
 }
 
 /** Pergunta à InfinitePay se o pedido foi pago e quanto. */
