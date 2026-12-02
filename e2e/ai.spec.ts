@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createConfirmedUser, deleteOrganizationsCreatedBy, deleteUser, setPersonalPlan } from "./admin";
 
-// ANEN AI: só nos planos Pro e Max, com consentimento, limite diário e respostas com fontes.
+// ANEN AI: 3 perguntas por dia no Free, mais no Pro e no Max, com consentimento, limite diário e respostas com fontes.
 const password = "Segura12345e2e";
 const created: string[] = [];
 test.describe.configure({ mode: "serial" });
@@ -27,10 +27,9 @@ test("ANEN AI: bloqueada no Free; no Pro pede consentimento e responde com dados
   await page.waitForURL(/\/painel/);
   const main = page.getByRole("main");
 
-  // Free: sem IA, com os limites dos planos.
+  // Free: 3 perguntas por dia, depois do consentimento.
   await page.goto("/ia");
-  await expect(main.getByText("Disponível nos planos Pro e Max")).toBeVisible();
-  await expect(main.getByText(/Pro: 25 perguntas por dia · Max: 100 perguntas por dia/)).toBeVisible();
+  await expect(main.getByText("0 de 3 perguntas hoje")).toBeVisible();
   await expect(main.getByRole("button", { name: "Perguntar" })).toHaveCount(0);
 
   // Dados reais: uma conta e uma despesa de 42,50 € hoje.
