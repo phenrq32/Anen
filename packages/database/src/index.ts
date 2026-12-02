@@ -42,7 +42,15 @@ export function migrationFiles(): string[] {
     .sort();
 }
 
-export async function createTestDatabase(): Promise<PGlite> {
+export interface TestDatabaseOptions {
+  /**
+   * "lifted" (por omissão): os limites de criação dos planos ficam sem valor, para que os testes de outras áreas
+   * possam criar várias organizações, projetos e orçamentos. "real": mantém os limites das migrations.
+   */
+  planLimits?: "lifted" | "real";
+}
+
+export async function createTestDatabase(options: TestDatabaseOptions = {}): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(SUPABASE_BOOTSTRAP);
   for (const file of migrationFiles()) {
@@ -51,6 +59,9 @@ export async function createTestDatabase(): Promise<PGlite> {
     } catch (error) {
       throw new Error(`Falha na migration ${file}: ${(error as Error).message}`);
     }
+  }
+  if ((options.planLimits ?? "lifted") === "lifted") {
+    await db.exec(`update public.plan_limits set value = null`);
   }
   return db;
 }

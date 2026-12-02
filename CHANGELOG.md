@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.37.0] · 02/12/2026 · Revisão dos planos (proposta equilibrada)
+- Limites novos em dados versionados (migration 3800, vigência a 02/12/2026, fonte "Decisão do dono da app de 02/12/2026"). Free: 1 organização, 2 membros, 5 projetos, 10 orçamentos por mês, 3 índices acompanhados e 3 perguntas por dia à ANEN AI. Pro: 3 organizações, 5 membros, 20 índices, projetos e orçamentos sem limite, 25 perguntas. Max: sem limites, 100 perguntas. Finanças, faturação, stock e relatórios continuam sem limite em todos os planos. Os limites só bloqueiam novas criações; nada do que já existe é apagado.
+- Resumos semanais e mensais da ANEN AI exclusivos do Pro e do Max: `plans.ai_digests`, imposto na base ao guardar (`ai_digest_plan_required`) e verificado no servidor antes de gastar a pergunta.
+- Página Planos: a quota da ANEN AI aparece primeiro e os planos pagos mostram "sem limite" onde não há limite. Textos dos planos, da página inicial e dos avisos revistos em pt-PT e pt-BR.
+- Testes: `plan-limits` (grelha em vigor), `plans-ai` (Free com 3 perguntas) e `ai-digests` (Free recusado). Os outros testes da base correm com os limites levantados (`createTestDatabase({ planLimits })`).
+
 ## [0.36.0] · 02/12/2026 · Lançamento: planos pagos, páginas públicas e privacidade
 - Planos pagos (migration 2500): preços em dados (Pro e Max, mensal e anual, R$ e €). Brasil: checkout da InfinitePay (Pix ou cartão); o plano só ativa depois de confirmar o pagamento e o valor com `payment_check`. Sem renovação automática.
 - Portugal: dois caminhos, lado a lado. Cartão pela InfinitePay, cobrado em reais ao preço do Brasil (a página diz o valor em reais e que o banco converte), ou transferência IBAN em euros, confirmada por um administrador em `/planos/admin` (migration 2600 inclui as receitas por período).

@@ -109,24 +109,26 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
                     {f}
                   </li>
                 ))}
-                {PLAN_LIMIT_KEYS.flatMap((k) => {
-                  // Só os limites definidos; sem valor = sem limite (não se anuncia).
-                  const v = limits.get(c.key)?.get(k)?.value;
-                  return v === null || v === undefined
-                    ? []
-                    : [
-                        <li key={k} className="flex gap-2">
-                          <span className="text-brand" aria-hidden>✓</span>
-                          {format(m.billing.limits.upTo, { key: m.billing.limits.keys[k], value: v })}
-                        </li>,
-                      ];
-                })}
                 {c.limit > 0 ? (
                   <li className="flex gap-2">
                     <span className="text-brand" aria-hidden>✓</span>
-                    {format(t.aiLimit, { count: c.limit })}
+                    <span className="font-medium text-paper">{format(t.aiLimit, { count: c.limit })}</span>
                   </li>
                 ) : null}
+                {PLAN_LIMIT_KEYS.flatMap((k) => {
+                  // Limites em vigor (dados versionados). Sem valor = sem limite: só se anuncia nos planos pagos,
+                  // onde é uma vantagem; no Free sem limite não se lista.
+                  const v = limits.get(c.key)?.get(k)?.value;
+                  if (v === undefined || (v === null && c.key === "free")) return [];
+                  return [
+                    <li key={k} className="flex gap-2">
+                      <span className="text-brand" aria-hidden>✓</span>
+                      {v === null
+                        ? format(m.billing.limits.unlimited, { key: m.billing.limits.keys[k] })
+                        : format(m.billing.limits.upTo, { key: m.billing.limits.keys[k], value: v })}
+                    </li>,
+                  ];
+                })}
               </ul>
               {c.key === "free" || !canBuy ? null : (() => {
                 const downgrade = currentKey === "max" && c.key === "pro";

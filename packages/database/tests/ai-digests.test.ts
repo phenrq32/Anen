@@ -26,9 +26,18 @@ beforeAll(async () => {
     return (await tx.query<{ token: string }>(`select token from public.invite_member($1, 'leo@dig.pt', $2)`, [org, r])).rows[0]!.token;
   });
   await asUser(db, leo, (tx) => tx.query(`select public.accept_invitation($1)`, [token]));
+  // Os resumos são dos planos pagos: a organização e o espaço pessoal da Ana ficam no Pro.
+  await db.query(`insert into public.subscriptions (organization_id, plan_key) values ($1, 'pro')`, [org]);
+  await db.query(`insert into public.subscriptions (owner_user_id, plan_key) values ($1, 'pro')`, [ana]);
 });
 
 describe("resumos da IA (ai_digests)", () => {
+  it("no Free não se guardam resumos (plans.ai_digests); no Pro e no Max sim", async () => {
+    await expect(asUser(db, rui, (tx) => insert(tx, rui, null))).rejects.toThrow(/ai_digest_plan_required/);
+    const plans = await asUser(db, rui, (tx) => rows(tx, `select key, ai_digests from public.plans order by position`));
+    expect(plans).toEqual([{ key: "free", ai_digests: false }, { key: "pro", ai_digests: true }, { key: "max", ai_digests: true }]);
+  });
+
   it("são da própria pessoa: outros membros, outras pessoas e anónimos não leem nem escrevem", async () => {
     await asUser(db, leo, (tx) => insert(tx, leo, org));
     await asUser(db, ana, (tx) => insert(tx, ana, null));
