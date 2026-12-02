@@ -2,13 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { QuoteDiscountTooLargeError, computeQuote, computeRecipe, defaultNature, type IngredientInput, type QuoteBreakdown } from "@anen/financial-engine";
+import {
+  QuoteDiscountTooLargeError,
+  SERVICE_MODEL_MARGIN_PERCENT,
+  computeQuote,
+  computeRecipe,
+  defaultNature,
+  quoteLinesFromServiceModels,
+  SERVICE_MODEL_MAX_SELECTION,
+  type IngredientInput,
+  type QuoteBreakdown,
+} from "@anen/financial-engine";
 import { format } from "@anen/i18n";
 import type { QuoteStatus } from "@anen/types";
 import {
   fieldErrors,
   parseAmountInput,
   parsePercentInput,
+  numericText,
   parseQuantityInput,
   parseQuoteDiscount,
   parseQuoteLines,
@@ -20,6 +31,7 @@ import { formString, type FormState } from "@/lib/form";
 import { getI18n } from "@/lib/i18n";
 import { quotesScope } from "@/lib/quotes";
 import { requireOnboardedSession } from "@/lib/session";
+import { guardWorkspace } from "@/lib/workspace-guard";
 
 async function context() {
   const { m } = await getI18n();
@@ -45,6 +57,7 @@ function safeJson(value: string): unknown {
 // Orçamentos
 // ---------------------------------------------------------------------------
 export async function createQuoteAction(formData: FormData): Promise<void> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) redirect("/orcamentos");
   const key = formString(formData, "template");
@@ -88,6 +101,7 @@ export async function createQuoteAction(formData: FormData): Promise<void> {
         position,
         kind: l.kind,
         nature: defaultNature(l.kind),
+        section: null,
         description: l.description,
         quantity: 1,
         unit: l.unit ?? null,
@@ -100,7 +114,141 @@ export async function createQuoteAction(formData: FormData): Promise<void> {
   redirect(`/orcamentos/${data.id}`);
 }
 
+/**
+ * Novo orçamento a partir de um ou mais modelos com preço (mesma edição e categoria): linhas = composição
+ * do preço recomendado de cada serviço, com a quantidade de cada um, margem 0 % (o preço já a inclui) e,
+ * em Portugal, o IVA só se o profissional o pedir. Totais calculados pelo motor e gravados como no editor.
+ * Com um só serviço, o orçamento guarda o modelo de origem (referência de mercado no editor).
+ */
+export async function createQuoteFromModelAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const { m, session, scope } = await context();
+  if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
+  const keys = [...new Set(formData.getAll("service").filter((v): v is string => typeof v === "string" && v.length > 0))];
+  if (keys.length === 0) return { status: "error", message: m.errors.service_required };
+  if (keys.length > SERVICE_MODEL_MAX_SELECTION) return { status: "error", message: format(m.errors.services_too_many, { max: SERVICE_MODEL_MAX_SELECTION }) };
+  const quantities = new Map<string, string>();
+  const fieldErrors: Record<string, string> = {};
+  for (const key of keys) {
+    const q = parseQuantityInput(formString(formData, `quantity_${key}`));
+    if (q === null || Number(q) <= 0) fieldErrors[`quantity_${key}`] = m.errors.quantity_invalid;
+    else quantities.set(key, q);
+  }
+  if (Object.keys(fieldErrors).length > 0) return { status: "error", fieldErrors };
+  const setId = formString(formData, "set");
+  const [setRes, modelsRes] = await Promise.all([
+    session.supabase.from("quote_model_sets").select("*").eq("id", setId).maybeSingle(),
+    session.supabase.from("quote_service_models").select("*").eq("set_id", setId).in("service_key", keys),
+  ]);
+  const set = setRes.data;
+  const byKey = new Map((modelsRes.data ?? []).map((x) => [x.service_key, x]));
+  const models = keys.map((k) => byKey.get(k));
+  // Só modelos da moeda do workspace (nunca misturar moedas), todos encontrados e da mesma categoria.
+  if (!set || set.currency_code !== scope.defaultCurrency || models.some((x) => !x)) return { status: "error", message: m.errors.generic };
+  const chosen = models.filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const first = chosen[0]!;
+  if (chosen.some((x) => x.template_key !== first.template_key)) return { status: "error", message: m.errors.generic };
+  const single = chosen.length === 1;
+  const addTax = formData.get("addTax") === "1" && set.suggested_tax_percent !== null;
+  // numeric chega do PostgREST como número (23) e o motor quer texto decimal ("23").
+  const taxRate = addTax && set.suggested_tax_percent !== null ? numericText(set.suggested_tax_percent) : "0";
+  const lines = quoteLinesFromServiceModels(
+    chosen.map((x) => ({
+      name: x.name,
+      unit: x.unit,
+      quantity: quantities.get(x.service_key)!,
+      composition: x.composition.map((c) => ({ line: c.line, kind: c.kind, amountMinor: BigInt(c.amount_minor) })),
+    })),
+  );
+  const breakdown = computeQuote({
+    currency: set.currency_code,
+    lines: lines.map((l) => ({ kind: l.kind, nature: l.nature, quantity: l.quantity, unitCostMinor: l.unitCostMinor })),
+    marginPercent: SERVICE_MODEL_MARGIN_PERCENT,
+    taxRatePercent: taxRate,
+  });
+  const taxLabel = addTax ? set.suggested_tax_label : null;
+  const title = (single ? first.name : format(m.quotes.models.titleMany, { first: first.name, count: chosen.length - 1 })).slice(0, 160);
+  const materialsText = (x: (typeof chosen)[number]) => (x.materials ? format(m.quotes.models.materialsLine, { materials: x.materials }) : null);
+  const description = single
+    ? materialsText(first)
+    : chosen.map((x) => (x.materials ? `${x.name}: ${x.materials}` : null)).filter(Boolean).join("\n").slice(0, 4000) || null;
+  const conditions = single
+    ? (first.note ?? null)
+    : chosen.map((x) => (x.note ? `${x.name}: ${x.note}` : null)).filter(Boolean).join("\n").slice(0, 4000) || null;
+  const { data: created, error: createError } = await session.supabase
+    .from("quotes")
+    .insert({
+      ...scopeFields(scope),
+      number: "pendente",
+      template_key: first.template_key,
+      service_model_set_id: single ? first.set_id : null,
+      service_model_key: single ? first.service_key : null,
+      title,
+      currency_code: set.currency_code,
+      margin_percent: Number(SERVICE_MODEL_MARGIN_PERCENT),
+      tax_rate_percent: Number(taxRate),
+      description: null,
+      client_contact_id: null,
+      client_name: null,
+      client_email: null,
+      client_tax_id: null,
+      client_address: null,
+      valid_until: null,
+      tax_label: taxLabel,
+      conditions: null,
+      discount_percent: 0,
+      discount_fixed_minor: 0,
+      discount_minor: 0,
+      total_cost_minor: 0,
+      price_before_tax_minor: 0,
+      tax_minor: 0,
+      total_minor: 0,
+    })
+    .select("id")
+    .single();
+  if (createError || !created) return { status: "error", message: errorMessage(m, createError) };
+  const { error } = await session.supabase.rpc("save_quote_content", {
+    p_quote_id: created.id,
+    p_fields: {
+      title,
+      description,
+      client_contact_id: null,
+      client_name: null,
+      client_email: null,
+      client_tax_id: null,
+      client_address: null,
+      valid_until: null,
+      margin_percent: SERVICE_MODEL_MARGIN_PERCENT,
+      tax_rate_percent: taxRate,
+      tax_label: taxLabel,
+      conditions,
+      discount_percent: "0",
+      discount_fixed_minor: "0",
+      discount_minor: breakdown.discount.amountMinor.toString(),
+      total_cost_minor: breakdown.totalCost.amountMinor.toString(),
+      price_before_tax_minor: breakdown.priceBeforeTax.amountMinor.toString(),
+      tax_minor: breakdown.tax.amountMinor.toString(),
+      total_minor: breakdown.total.amountMinor.toString(),
+    },
+    p_items: lines.map((l, i) => ({
+      position: i,
+      kind: l.kind,
+      nature: l.nature,
+      section: l.section ?? null,
+      description: l.description,
+      quantity: l.quantity,
+      unit: l.unit,
+      unit_cost_minor: l.unitCostMinor.toString(),
+      total_cost_minor: breakdown.lineTotals[i]!.amountMinor.toString(),
+    })),
+  });
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  revalidatePath("/orcamentos");
+  redirect(`/orcamentos/${created.id}`);
+}
+
 export async function saveQuoteAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
   const parsed = quoteHeaderSchema.safeParse({
@@ -182,6 +330,7 @@ export async function saveQuoteAction(_: FormState, formData: FormData): Promise
       position: i,
       kind: l.kind,
       nature: l.nature,
+      section: l.section || null,
       description: l.description,
       quantity: l.quantity,
       unit: l.unit || null,
@@ -198,6 +347,7 @@ export async function saveQuoteAction(_: FormState, formData: FormData): Promise
 const STATUSES: QuoteStatus[] = ["draft", "sent", "accepted", "rejected", "expired", "cancelled"];
 
 export async function setQuoteStatusAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
   const status = formString(formData, "status") as QuoteStatus;
@@ -213,6 +363,7 @@ export async function setQuoteStatusAction(_: FormState, formData: FormData): Pr
 
 /** Apaga um ou vários orçamentos (campo `id`, repetido), em qualquer estado. A base de dados confirma a permissão. */
 export async function deleteQuoteAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
   const ids = [...new Set(formData.getAll("id").map(String))].filter((v) => UUID.test(v)).slice(0, 200);
@@ -228,6 +379,7 @@ export async function deleteQuoteAction(_: FormState, formData: FormData): Promi
 // Fichas técnicas
 // ---------------------------------------------------------------------------
 export async function createRecipeAction(formData: FormData): Promise<void> {
+  await guardWorkspace(formData);
   const { session, scope } = await context();
   if (!scope.canWrite) redirect("/restauracao");
   const name = formString(formData, "name").trim().slice(0, 120) || "Prato";
@@ -270,6 +422,7 @@ interface RawIngredient {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function saveRecipeAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
   const id = formString(formData, "id");
@@ -375,6 +528,7 @@ export async function saveRecipeAction(_: FormState, formData: FormData): Promis
 }
 
 export async function deleteRecipeAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session, scope } = await context();
   if (!scope.canWrite) return { status: "error", message: m.errors.forbidden };
   const { error } = await session.supabase.from("recipes").delete().eq("id", formString(formData, "id"));
@@ -385,6 +539,7 @@ export async function deleteRecipeAction(_: FormState, formData: FormData): Prom
 
 /** Regista uma produção da ficha: dá saída dos ingredientes ligados ao stock (tudo ou nada, no servidor). */
 export async function produceRecipeAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m, session } = await context();
   const id = formString(formData, "id");
   if (!UUID.test(id)) return { status: "error", message: m.errors.forbidden };

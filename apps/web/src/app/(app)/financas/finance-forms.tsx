@@ -2,9 +2,10 @@
 
 import { suggestCategory } from "@/lib/category-memory";
 import { useState } from "react";
-import { periodRange, type MovementPeriod } from "@anen/validation";
-import { format, type Messages } from "@anen/i18n";
-import type { TransactionKind } from "@anen/types";
+import { parseAmountInput, periodRange, type MovementPeriod } from "@anen/validation";
+import { installmentSchedule } from "@anen/financial-engine";
+import { format, formatDate, formatMoney, lookup, type Messages } from "@anen/i18n";
+import type { Locale, TransactionKind } from "@anen/types";
 import { ActionForm, InlineAction, SubmitButton } from "@/components/forms";
 import { Field, SelectField, cx } from "@/components/ui";
 import {
@@ -17,10 +18,14 @@ import {
   saveAccountAction,
   saveBudgetAction,
   saveCategoryAction,
+  settlePartAction,
   saveCostCenterAction,
   saveGoalAction,
   saveRecurringAction,
   saveTransactionAction,
+  createInstallmentPlanAction,
+  cancelInstallmentsAction,
+  updateInstallmentsFromAction,
   toggleArchiveAccountAction,
   toggleRecurringAction,
   updateRecurringAction,
@@ -42,30 +47,37 @@ export function KindToggle({
   value,
   onChange,
   name = "kind",
+  open = false,
+  error,
 }: {
   m: Messages;
-  value: TransactionKind;
+  /** "" = ainda por escolher (valores a receber ou a pagar: a pessoa escolhe sempre). */
+  value: TransactionKind | "";
   onChange: (kind: TransactionKind) => void;
   name?: string;
+  /** Valores em aberto: "A receber (entra dinheiro)" e "A pagar (sai dinheiro)" em vez de Receita e Despesa. */
+  open?: boolean;
+  error?: string | undefined;
 }) {
   return (
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 text-sm font-medium">{m.finance.tx.kind}</legend>
-      <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-ink p-1">
+    <fieldset className="flex flex-col gap-1.5" aria-invalid={error ? true : undefined}>
+      <legend className="mb-1.5 text-sm font-medium">{open ? m.finance.open.chooseKind : m.finance.tx.kind}</legend>
+      <div className={cx("grid grid-cols-2 gap-1 rounded-lg border bg-ink p-1", error ? "border-danger" : "border-line")}>
         {(["expense", "income"] as const).map((k) => (
           <label
             key={k}
             className={cx(
-              "flex h-9 cursor-pointer items-center justify-center gap-2 rounded-md text-sm transition-colors",
+              "flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm leading-tight transition-colors",
               value === k ? "bg-graphite font-medium text-paper" : "text-muted hover:text-paper",
             )}
           >
             <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} className="sr-only" />
             <span className={cx("size-2 rounded-full", k === "income" ? "bg-chart-income" : "bg-chart-expense")} aria-hidden />
-            {k === "income" ? m.finance.tx.income : m.finance.tx.expense}
+            {open ? (k === "income" ? m.finance.open.toReceive : m.finance.open.toPay) : k === "income" ? m.finance.tx.income : m.finance.tx.expense}
           </label>
         ))}
       </div>
+      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
     </fieldset>
   );
 }
@@ -103,7 +115,16 @@ export interface TransactionLinks {
 
 const COST_KIND_KEYS = ["material", "labor", "travel", "equipment", "overhead", "other"] as const;
 const PAYMENT_METHOD_KEYS = ["transfer", "card", "cash", "direct_debit", "mbway", "pix", "boleto", "check", "other"] as const;
-type Settlement = "paid" | "pending" | "partial";
+export type Settlement = "paid" | "pending" | "partial";
+
+/** Valores iniciais de um movimento novo (a página "A receber e a pagar" abre já como pendente). */
+export interface TransactionDefaults {
+  date: string;
+  accountId?: string;
+  projectId?: string;
+  kind?: TransactionKind;
+  settlement?: Settlement;
+}
 
 function TransactionDetails({
   m,
@@ -122,18 +143,15 @@ function TransactionDetails({
   defaultProjectId?: string | undefined;
   errors?: Record<string, string> | undefined;
 }) {
-  const [settlement, setSettlement] = useState<Settlement>(initial?.settlement ?? "paid");
   const hasDetails = Boolean(
     defaultProjectId ||
       initial?.contactId ||
       initial?.projectId ||
       initial?.costCenterId ||
       initial?.costKind ||
-      initial?.dueOn ||
       initial?.tax ||
       initial?.paymentMethod ||
-      initial?.documentRef ||
-      (initial?.settlement && initial.settlement !== "paid"),
+      initial?.documentRef,
   );
   const contacts = links.contacts.filter((c) => c.kind === "both" || c.kind === (kind === "income" ? "client" : "supplier"));
   const projects = links.projects.filter(
@@ -149,6 +167,8 @@ function TransactionDetails({
         </svg>
       </summary>
       <div className="flex flex-col gap-4 border-t border-line p-4">
+        {/* Marca que os detalhes vieram no formulário (o registo rápido não os envia e não os altera). */}
+        <input type="hidden" name="details" value="1" />
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField
             key={`contact-${kind}`}
@@ -188,30 +208,6 @@ function TransactionDetails({
           ) : null}
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <SelectField
-            name="settlement"
-            label={t.settlement}
-            value={settlement}
-            onChange={(e) => setSettlement(e.target.value as Settlement)}
-            options={(["paid", "pending", "partial"] as const).map((k) => ({ value: k, label: t.settlements[k] }))}
-            error={errors?.settlement}
-          />
-          {settlement === "partial" ? (
-            <Field
-              name="settled"
-              label={t.settled}
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0,00"
-              defaultValue={initial?.settled ?? ""}
-              required
-              error={errors?.settled}
-              className="tabular"
-            />
-          ) : null}
-          <Field name="dueOn" type="date" label={t.dueOn} optionalLabel={m.common.optional} defaultValue={initial?.dueOn ?? ""} error={errors?.dueOn} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
           <Field
             name="tax"
             label={t.tax}
@@ -238,6 +234,61 @@ function TransactionDetails({
   );
 }
 
+/**
+ * Estado do pagamento, sempre visível ao lançar (também no registo rápido): já pago, por pagar ou em parte.
+ * Por pagar ou em parte fica em "A receber e a pagar", com vencimento opcional.
+ */
+function SettlementFields({
+  m,
+  kind,
+  initial,
+  defaultSettlement,
+  errors,
+  compact,
+}: {
+  m: Messages;
+  kind: TransactionKind;
+  initial?: TransactionInitial | undefined;
+  defaultSettlement?: Settlement | undefined;
+  errors?: Record<string, string> | undefined;
+  compact: boolean;
+}) {
+  const t = m.finance.tx;
+  const [settlement, setSettlement] = useState<Settlement>(initial?.settlement ?? defaultSettlement ?? "paid");
+  const labels = t.statusOptions[kind];
+  return (
+    <div className="flex flex-col gap-2">
+      <div className={cx("grid gap-4", compact ? "grid-cols-2" : "sm:grid-cols-3")}>
+        <SelectField
+          name="settlement"
+          label={t.settlement}
+          value={settlement}
+          onChange={(e) => setSettlement(e.target.value as Settlement)}
+          options={(compact ? (["paid", "pending"] as const) : (["paid", "pending", "partial"] as const)).map((k) => ({ value: k, label: labels[k] }))}
+          error={errors?.settlement}
+        />
+        {settlement === "partial" ? (
+          <Field
+            name="settled"
+            label={t.settled}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0,00"
+            defaultValue={initial?.settled ?? ""}
+            required
+            error={errors?.settled}
+            className="tabular"
+          />
+        ) : null}
+        {settlement !== "paid" ? (
+          <Field name="dueOn" type="date" label={t.dueOn} optionalLabel={m.common.optional} defaultValue={initial?.dueOn ?? ""} error={errors?.dueOn} />
+        ) : null}
+      </div>
+      {settlement !== "paid" ? <p className="pop-in text-xs text-muted">{t.pendingHint}</p> : null}
+    </div>
+  );
+}
+
 export function TransactionFields({
   m,
   accounts,
@@ -252,7 +303,7 @@ export function TransactionFields({
   m: Messages;
   accounts: AccountOption[];
   categories: CategoryOption[];
-  defaults: { date: string; accountId?: string; projectId?: string };
+  defaults: TransactionDefaults;
   initial?: TransactionInitial;
   errors?: Record<string, string> | undefined;
   compact?: boolean;
@@ -260,7 +311,9 @@ export function TransactionFields({
   /** Categoria usada da última vez para cada descrição (lib/category-memory). */
   memory?: Record<string, string> | undefined;
 }) {
-  const [kind, setKind] = useState<TransactionKind>(initial?.kind ?? "expense");
+  // Valores a receber ou a pagar: sem tipo pré-escolhido (o engano "a receber" gravado como despesa tirava dinheiro ao liquidar).
+  const openItem = !initial && defaults.settlement === "pending";
+  const [kind, setKind] = useState<TransactionKind | "">(initial?.kind ?? defaults.kind ?? (openItem ? "" : "expense"));
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [suggested, setSuggested] = useState(false);
   // A pessoa escolheu a categoria à mão: a memória deixa de mexer nela.
@@ -291,6 +344,8 @@ export function TransactionFields({
       <KindToggle
         m={m}
         value={kind}
+        open={openItem}
+        error={errors?.kind}
         onChange={(k) => {
           setKind(k);
           suggestFor(k, description);
@@ -353,6 +408,14 @@ export function TransactionFields({
           className={compact ? "col-span-2" : undefined}
         />
       </div>
+      <SettlementFields
+        m={m}
+        kind={kind || "expense"}
+        initial={initial}
+        defaultSettlement={defaults.settlement}
+        errors={errors}
+        compact={compact}
+      />
       <Field
         name="description"
         label={m.finance.tx.description}
@@ -362,7 +425,7 @@ export function TransactionFields({
         error={errors?.description}
         onChange={(e) => {
           setDescription(e.target.value);
-          suggestFor(kind, e.target.value);
+          if (kind) suggestFor(kind, e.target.value);
         }}
       />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -394,7 +457,7 @@ export function TransactionFields({
         <Field name="notes" label={m.finance.tx.notes} optionalLabel={m.common.optional} defaultValue={initial?.notes ?? ""} maxLength={1000} error={errors?.notes} />
       )}
       {links && !compact ? (
-        <TransactionDetails m={m} kind={kind} currency={currency} links={links} initial={initial} defaultProjectId={defaults.projectId} errors={errors} />
+        <TransactionDetails m={m} kind={kind || "expense"} currency={currency} links={links} initial={initial} defaultProjectId={defaults.projectId} errors={errors} />
       ) : null}
     </>
   );
@@ -404,7 +467,7 @@ export function TransactionForm(props: {
   m: Messages;
   accounts: AccountOption[];
   categories: CategoryOption[];
-  defaults: { date: string; accountId?: string; projectId?: string };
+  defaults: TransactionDefaults;
   initial?: TransactionInitial;
   links?: TransactionLinks;
 }) {
@@ -419,6 +482,37 @@ export function TransactionForm(props: {
         </>
       )}
     </ActionForm>
+  );
+}
+
+/** "Recebi uma parte" / "Paguei uma parte": regista um pagamento parcial sem editar o movimento. */
+export function SettlePartForm({ m, id, kind, outstanding }: { m: Messages; id: string; kind: TransactionKind; outstanding: string }) {
+  const t = m.finance.open;
+  return (
+    <details className="group w-full">
+      <summary className="cursor-pointer list-none text-right text-sm text-muted underline-offset-4 hover:text-paper hover:underline">
+        {kind === "income" ? t.partReceived : t.partPaid}
+      </summary>
+      <ActionForm action={settlePartAction} className="mt-3 gap-3 rounded-xl border border-line p-3">
+        {(state) => (
+          <>
+            <input type="hidden" name="id" value={id} />
+            <Field
+              name="part"
+              label={kind === "income" ? t.partReceivedAmount : t.partPaidAmount}
+              hint={format(t.partHint, { amount: outstanding })}
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              {...(state.fieldErrors?.part ? { error: state.fieldErrors.part } : {})}
+            />
+            <SubmitButton pendingLabel={m.common.saving} variant="secondary">
+              {t.partSave}
+            </SubmitButton>
+          </>
+        )}
+      </ActionForm>
+    </details>
   );
 }
 
@@ -860,4 +954,183 @@ export function CostCenterForm({ m }: { m: Messages }) {
 
 export function ArchiveCostCenterButton({ m, id }: { m: Messages; id: string }) {
   return <InlineAction action={archiveCostCenterAction} fields={{ id }} label={m.finance.costCenters.archive} pendingLabel={m.common.saving} />;
+}
+
+/**
+ * Novo plano de parcelas mensais (Fase 5, §5.6). A pré-visualização usa o mesmo cálculo do motor
+ * (installmentSchedule); a base de dados volta a calcular e a validar ao gravar.
+ */
+export function InstallmentPlanForm({
+  m,
+  locale,
+  accounts,
+  categories,
+  contacts,
+  minorUnits,
+  today,
+}: {
+  m: Messages;
+  locale: Locale;
+  accounts: AccountOption[];
+  categories: CategoryOption[];
+  contacts: TransactionLinks["contacts"];
+  minorUnits: Record<string, number>;
+  today: string;
+}) {
+  const t = m.finance.installments;
+  const [kind, setKind] = useState<TransactionKind>("expense");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  const [amountMode, setAmountMode] = useState<"total" | "per">("total");
+  const [amount, setAmount] = useState("");
+  const [endMode, setEndMode] = useState<"count" | "date">("count");
+  const [count, setCount] = useState("12");
+  const [endOn, setEndOn] = useState("");
+  const [dueDay, setDueDay] = useState(String(Number(today.slice(8, 10))));
+  const [startOn, setStartOn] = useState(today);
+  const currency = accounts.find((a) => a.id === accountId)?.currency ?? "";
+  const unit = minorUnits[currency] ?? 2;
+  const parsedAmount = amount ? parseAmountInput(amount, unit) : null;
+  const preview =
+    parsedAmount !== null && parsedAmount > 0n && /^\d{1,2}$/.test(dueDay) && (endMode === "count" ? /^\d{1,3}$/.test(count) : Boolean(endOn))
+      ? installmentSchedule({
+          startOn,
+          dueDay: Number(dueDay),
+          amount: amountMode === "total" ? { totalMinor: parsedAmount } : { perInstallmentMinor: parsedAmount },
+          end: endMode === "count" ? { count: Number(count) } : { endOn },
+        })
+      : null;
+  const money = (v: bigint) => formatMoney(v, currency, unit, locale);
+  const date = (d: string) => formatDate(d, locale, "UTC", { day: "2-digit", month: "short", year: "numeric" });
+  const filteredCategories = categories.filter((c) => c.kind === kind);
+  const filteredContacts = contacts.filter((c) => c.kind === "both" || c.kind === (kind === "income" ? "client" : "supplier"));
+  const first = preview?.ok ? preview.installments[0] : undefined;
+  const last = preview?.ok ? preview.installments.at(-1) : undefined;
+  return (
+    <ActionForm action={createInstallmentPlanAction}>
+      {(state) => (
+        <>
+          <KindToggle m={m} value={kind} onChange={setKind} />
+          <Field name="description" label={m.finance.tx.description} required maxLength={200} error={state.fieldErrors?.description} />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <SelectField
+              name="amountMode"
+              label={t.amountMode}
+              value={amountMode}
+              onChange={(e) => setAmountMode(e.target.value === "per" ? "per" : "total")}
+              options={(["total", "per"] as const).map((k) => ({ value: k, label: t.amountModes[k] }))}
+            />
+            <Field
+              name="amount"
+              label={`${t.amount}${currency ? ` (${currency})` : ""}`}
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0,00"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+              error={state.fieldErrors?.amount}
+              className="tabular"
+            />
+            <SelectField
+              name="accountId"
+              label={m.finance.tx.account}
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              options={accounts.map((a) => ({ value: a.id, label: `${a.name} · ${a.currency}` }))}
+              error={state.fieldErrors?.accountId}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <SelectField
+              name="endMode"
+              label={t.endMode}
+              value={endMode}
+              onChange={(e) => setEndMode(e.target.value === "date" ? "date" : "count")}
+              options={(["count", "date"] as const).map((k) => ({ value: k, label: t.endModes[k] }))}
+            />
+            {endMode === "count" ? (
+              <Field name="count" type="number" min={1} max={360} label={t.count} value={count} onChange={(e) => setCount(e.target.value)} required error={state.fieldErrors?.count} />
+            ) : (
+              <Field name="endOn" type="date" label={t.endOn} value={endOn} onChange={(e) => setEndOn(e.target.value)} required error={state.fieldErrors?.endOn} />
+            )}
+            <Field name="startOn" type="date" label={t.startOn} value={startOn} onChange={(e) => setStartOn(e.target.value)} required error={state.fieldErrors?.startOn} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field
+              name="dueDay"
+              type="number"
+              min={1}
+              max={31}
+              label={t.dueDay}
+              value={dueDay}
+              onChange={(e) => setDueDay(e.target.value)}
+              hint={t.dueDayHint}
+              required
+              error={state.fieldErrors?.dueDay}
+            />
+            <SelectField
+              key={`cat-${kind}`}
+              name="categoryId"
+              label={m.finance.tx.category}
+              defaultValue=""
+              options={[{ value: "", label: m.finance.tx.noCategory }, ...filteredCategories.map((c) => ({ value: c.id, label: c.label }))]}
+            />
+            {filteredContacts.length > 0 ? (
+              <SelectField
+                key={`contact-${kind}`}
+                name="contactId"
+                label={m.finance.tx.contact}
+                defaultValue=""
+                options={[{ value: "", label: m.finance.tx.noContact }, ...filteredContacts.map((c) => ({ value: c.id, label: c.name }))]}
+              />
+            ) : null}
+          </div>
+          {preview?.ok && first && last ? (
+            <div className="pop-in flex flex-col gap-1 rounded-lg border border-line px-4 py-3 text-sm" aria-live="polite">
+              <p className="tabular">
+                {format(t.preview, { count: preview.installments.length, first: date(first.dueOn), last: date(last.dueOn), total: money(preview.totalMinor) })}
+              </p>
+              {amountMode === "total" && preview.installments.length > 1 && last.amountMinor !== first.amountMinor ? (
+                <p className="tabular text-xs text-muted">{format(t.previewLast, { amount: money(last.amountMinor) })}</p>
+              ) : null}
+            </div>
+          ) : preview && !preview.ok ? (
+            <p className="text-sm text-danger" role="alert">
+              {lookup(m.errors, preview.error) ?? m.errors.generic}
+            </p>
+          ) : null}
+          <SubmitButton pendingLabel={m.common.saving} className="self-start">
+            {t.create}
+          </SubmitButton>
+        </>
+      )}
+    </ActionForm>
+  );
+}
+
+export function CancelInstallmentsButton({ m, planId }: { m: Messages; planId: string }) {
+  const t = m.finance.installments;
+  return <InlineAction action={cancelInstallmentsAction} fields={{ planId }} label={t.cancel} pendingLabel={m.common.saving} confirmMessage={t.cancelConfirm} variant="danger" />;
+}
+
+export function UpdateInstallmentsForm({ m, planId, from, max }: { m: Messages; planId: string; from: number; max: number }) {
+  const t = m.finance.installments;
+  return (
+    <ActionForm action={updateInstallmentsFromAction} className="gap-3">
+      {(state) => (
+        <>
+          <input type="hidden" name="planId" value={planId} />
+          <p className="text-xs text-muted">{t.updateHint}</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field name="from" type="number" min={1} max={max} defaultValue={String(from)} label={t.updateFrom} required error={state.fieldErrors?.from} />
+            <Field name="amount" label={t.updateAmount} optionalLabel={m.common.optional} inputMode="decimal" placeholder="0,00" error={state.fieldErrors?.amount} className="tabular" />
+            <Field name="dueDay" type="number" min={1} max={31} label={t.updateDueDay} optionalLabel={m.common.optional} error={state.fieldErrors?.dueDay} />
+          </div>
+          <SubmitButton pendingLabel={m.common.saving} variant="secondary" className="self-start">
+            {t.update}
+          </SubmitButton>
+        </>
+      )}
+    </ActionForm>
+  );
 }

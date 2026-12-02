@@ -2,25 +2,31 @@ import type { Metadata } from "next";
 import { format, formatDate, formatMoney } from "@anen/i18n";
 import type { FinanceTransaction } from "@anen/types";
 import { InlineAction } from "@/components/forms";
-import { Badge, Section, cx } from "@/components/ui";
-import { financeScope, loadFinanceBasics, sumByCurrency, todayIn } from "@/lib/finance";
+import { Badge, ButtonLink, Section, cx } from "@/components/ui";
+import { businessScope, loadLinkOptions } from "@/lib/business";
+import { categoryLabel, financeScope, loadFinanceBasics, loadInstallmentCounts, sumByCurrency, todayIn } from "@/lib/finance";
 import { getI18n } from "@/lib/i18n";
 import { requireOnboardedSession } from "@/lib/session";
 import { markSettledAction } from "../actions";
+import { DeleteTransactionButton, SettlePartForm, TransactionForm } from "../finance-forms";
 
 export const metadata: Metadata = { title: "A receber e a pagar" };
 
 const LIMIT = 500;
 
-export default async function OpenItemsPage() {
+export default async function OpenItemsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { m, locale } = await getI18n();
   const session = await requireOnboardedSession();
   const scope = financeScope(session);
   if (!scope.canRead) return null;
   const today = todayIn(scope.timezone);
+  const params = await searchParams;
+  // Sem tipo no endereço, a pessoa escolhe (não se assume "a pagar").
+  const presetKind = params.tipo === "income" || params.tipo === "expense" ? params.tipo : undefined;
 
-  const [basics, open, contacts] = await Promise.all([
+  const [basics, links, open, contacts] = await Promise.all([
     loadFinanceBasics(session.supabase, scope),
+    scope.canWrite ? loadLinkOptions(session.supabase, businessScope(session)) : Promise.resolve(undefined),
     session.supabase
       .from("transactions")
       .select("*")
@@ -33,6 +39,7 @@ export default async function OpenItemsPage() {
   ]);
   if (open.error) throw new Error("Falha ao carregar valores em aberto");
   const items = open.data ?? [];
+  const installmentCounts = await loadInstallmentCounts(session.supabase, scope, items);
   const contactNames = new Map((contacts.data ?? []).map((c) => [c.id, c.name]));
   const fmt = (v: bigint, c: string) => formatMoney(v, c, basics.minorUnits.get(c) ?? 2, locale);
   const outstanding = (t: FinanceTransaction) => BigInt(t.amount_minor) - BigInt(t.settled_minor);
@@ -42,9 +49,31 @@ export default async function OpenItemsPage() {
     { key: "expense" as const, title: m.finance.open.payables, rows: items.filter((t) => t.kind === "expense") },
   ];
 
+  const activeAccounts = basics.accounts.filter((a) => !a.archived_at);
+
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted">{m.finance.open.hint}</p>
+      {scope.canWrite ? (
+        activeAccounts.length > 0 ? (
+          <Section title={m.finance.open.new} description={m.finance.open.newHint}>
+            <TransactionForm
+              m={m}
+              accounts={activeAccounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency_code }))}
+              categories={basics.categories.map((c) => ({ id: c.id, label: categoryLabel(m, c), kind: c.kind }))}
+              defaults={{ date: today, ...(presetKind ? { kind: presetKind } : {}), settlement: "pending" }}
+              {...(links ? { links } : {})}
+            />
+          </Section>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line p-5">
+            <p className="flex-1 text-sm text-muted">{m.finance.open.needAccount}</p>
+            <ButtonLink href="/financas/contas" variant="secondary">
+              {m.finance.open.createAccount}
+            </ButtonLink>
+          </div>
+        )
+      ) : null}
       <div className="grid gap-6 lg:grid-cols-2">
         {groups.map((g) => {
           const totals = sumByCurrency(g.rows.map((t) => ({ currency: t.currency_code, amount: outstanding(t) })));
@@ -83,6 +112,11 @@ export default async function OpenItemsPage() {
                       <li key={t.id} className="flex flex-wrap items-center gap-3 border-b border-line py-3 last:border-0">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{t.description}</p>
+                          {t.installment_plan_id && t.installment_number && installmentCounts.get(t.installment_plan_id) ? (
+                            <p className="text-xs text-muted">
+                              {format(m.finance.installments.parcel, { n: t.installment_number, total: installmentCounts.get(t.installment_plan_id) ?? 0 })}
+                            </p>
+                          ) : null}
                           <p className="truncate text-xs text-subtle">
                             {who ? `${who} · ` : ""}
                             {t.due_on
@@ -101,14 +135,25 @@ export default async function OpenItemsPage() {
                           ) : null}
                         </div>
                         {scope.canWrite ? (
-                          <InlineAction
-                            action={markSettledAction}
-                            fields={{ id: t.id }}
-                            label={m.finance.open.markPaid}
-                            pendingLabel={m.common.saving}
-                            confirmMessage={m.finance.open.markPaidConfirm}
-                            variant="secondary"
-                          />
+                          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+                            <InlineAction
+                              action={markSettledAction}
+                              fields={{ id: t.id }}
+                              label={t.kind === "income" ? m.finance.open.markReceived : m.finance.open.markPayed}
+                              pendingLabel={m.common.saving}
+                              confirmMessage={t.kind === "income" ? m.finance.open.markReceivedConfirm : m.finance.open.markPayedConfirm}
+                              variant="secondary"
+                            />
+                            <ButtonLink
+                              href={`/financas/movimentos?mes=${t.occurred_on.slice(0, 7)}&editar=${t.id}`}
+                              variant="ghost"
+                              aria-label={`${m.finance.open.edit}: ${t.description}`}
+                            >
+                              {m.finance.open.edit}
+                            </ButtonLink>
+                            <DeleteTransactionButton m={m} id={t.id} />
+                            <SettlePartForm m={m} id={t.id} kind={t.kind} outstanding={fmt(outstanding(t), t.currency_code)} />
+                          </div>
                         ) : null}
                       </li>
                     );

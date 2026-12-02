@@ -91,7 +91,7 @@ test("fornecedor, projeto e despesa pendente: desvio orçamental e valores a pag
   // Marcar como pago: sai de "A pagar"
   await page.goto("/financas/em-aberto");
   page.once("dialog", (d) => d.accept());
-  await main.getByRole("button", { name: "Marcar como liquidado" }).click();
+  await main.getByRole("button", { name: "Marcar como pago" }).click();
   await expect(main.getByText("Cimento e tinta")).toHaveCount(0);
   await expect(main.getByText("Não há valores em aberto.").first()).toBeVisible();
 });

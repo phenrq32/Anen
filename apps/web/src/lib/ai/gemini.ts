@@ -42,6 +42,8 @@ export class AiUnavailableError extends Error {
 
 const DEFAULT_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 const TIMEOUT_MS = 45_000;
+/** Sem pelo menos este tempo, não vale a pena chamar o modelo. */
+const MIN_CALL_MS = 3_000;
 
 export function geminiConfig(): { apiKey: string; models: string[] } | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -67,6 +69,8 @@ export async function generate(input: {
   models: string[];
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Hora limite (ms desde 1970) para toda a resposta: a função no servidor tem um tempo máximo (QA-15). */
+  deadline?: number;
 }): Promise<GenerateResult> {
   const doFetch = input.fetchImpl ?? fetch;
   const body = JSON.stringify({
@@ -77,13 +81,15 @@ export async function generate(input: {
   });
   let lastError = "";
   for (const model of input.models) {
+    const left = input.deadline === undefined ? Infinity : input.deadline - Date.now();
+    if (left < MIN_CALL_MS) throw new AiUnavailableError(lastError || "tempo esgotado");
     let res: Response;
     try {
       res = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": input.apiKey },
         body,
-        signal: AbortSignal.timeout(input.timeoutMs ?? TIMEOUT_MS),
+        signal: AbortSignal.timeout(Math.min(input.timeoutMs ?? TIMEOUT_MS, left)),
       });
     } catch (e) {
       lastError = `${model}: ${e instanceof Error ? e.name : "erro de rede"}`;

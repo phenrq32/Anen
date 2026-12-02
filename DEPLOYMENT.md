@@ -7,7 +7,7 @@
    $env:SUPABASE_ACCESS_TOKEN = "<token pessoal do Supabase>"
    ./scripts/apply-migrations.ps1 -ProjectRef qkmaejqbpmsnhpdqizev
    ```
-   Aplica só as que faltam (a nova é `20261202002700_deletion_files`).
+   Aplica só as que faltam (a nova é `20261202003700_deletion_files`).
 2. **Segredos gerados pela base de dados.** No SQL Editor do Supabase:
    ```sql
    select key, value from private.app_secrets where key in ('billing', 'push_dispatch');

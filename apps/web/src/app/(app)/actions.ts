@@ -18,6 +18,8 @@ import { errorMessage, translateFieldErrors } from "@/lib/errors";
 import { formString, type FormState } from "@/lib/form";
 import { getI18n, setLocaleCookie } from "@/lib/i18n";
 import { requireOnboardedSession, requireSession } from "@/lib/session";
+import { resolveWorkspace } from "@/lib/workspace";
+import { guardWorkspace } from "@/lib/workspace-guard";
 import { removeStoredFiles } from "@/lib/storage";
 
 const ok = (message?: string, data?: Record<string, string>): FormState => ({
@@ -28,10 +30,15 @@ const ok = (message?: string, data?: Record<string, string>): FormState => ({
 
 export async function switchContextAction(formData: FormData): Promise<void> {
   const session = await requireSession();
-  const value = formString(formData, "context");
-  const target = value === "personal" ? null : session.memberships.find((x) => x.organization.id === value)?.organization.id;
-  if (target === undefined) redirect("/painel");
-  await session.supabase.from("user_preferences").update({ active_organization_id: target }).eq("user_id", session.user.id);
+  // Só workspaces da própria pessoa (o pessoal ou organizações de que é membro ativo); a BD volta a validar por gatilho.
+  const target = resolveWorkspace(session, formString(formData, "context"));
+  if (!target) redirect("/painel");
+  const { error } = await session.supabase
+    .from("user_preferences")
+    .update({ active_organization_id: target.type === "BUSINESS" ? target.id : null })
+    .eq("user_id", session.user.id);
+  // Sem isto, a pessoa ficava no contexto antigo sem aviso (QA-07): a página de erro explica e permite tentar de novo.
+  if (error) throw new Error("Falha ao mudar de contexto");
   revalidatePath("/", "layout");
   redirect("/painel");
 }
@@ -67,6 +74,7 @@ export async function createOrganizationAction(_: FormState, formData: FormData)
 }
 
 export async function updateOrganizationAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const org = session.active?.organization;
@@ -140,6 +148,7 @@ export async function updateHiddenModulesAction(_: FormState, formData: FormData
 }
 
 export async function inviteMemberAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const parsed = invitationSchema.safeParse({
@@ -163,6 +172,7 @@ export async function inviteMemberAction(_: FormState, formData: FormData): Prom
 }
 
 export async function revokeInvitationAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const { error } = await session.supabase.rpc("revoke_invitation", { p_invitation_id: formString(formData, "invitationId") });
@@ -172,6 +182,7 @@ export async function revokeInvitationAction(_: FormState, formData: FormData): 
 }
 
 export async function updateMemberAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const parsed = memberUpdateSchema.safeParse({ memberId: formString(formData, "memberId"), roleId: formString(formData, "roleId") });
@@ -188,6 +199,7 @@ export async function updateMemberAction(_: FormState, formData: FormData): Prom
 }
 
 export async function removeMemberAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const memberId = formString(formData, "memberId");
@@ -199,6 +211,7 @@ export async function removeMemberAction(_: FormState, formData: FormData): Prom
 }
 
 export async function saveRoleAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const parsed = roleSchema.safeParse({
@@ -223,6 +236,7 @@ export async function saveRoleAction(_: FormState, formData: FormData): Promise<
 }
 
 export async function deleteRoleAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const { error } = await session.supabase.rpc("delete_role", { p_role_id: formString(formData, "roleId") });
@@ -238,6 +252,18 @@ export async function acceptInvitationAction(_: FormState, formData: FormData): 
   if (error) return { status: "error", message: errorMessage(m, error) };
   revalidatePath("/", "layout");
   redirect(session.profile.onboarded_at ? "/painel" : "/boas-vindas");
+}
+
+/** Aceitar um convite pendente a partir do seletor de contexto (sem o link; email confirmado igual ao convidado). */
+export async function acceptMyInvitationAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { m } = await getI18n();
+  const session = await requireOnboardedSession();
+  const id = formString(formData, "id");
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { status: "error", message: m.errors.invitation_invalid };
+  const { error } = await session.supabase.rpc("accept_my_invitation", { p_invitation_id: id });
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  revalidatePath("/", "layout");
+  redirect("/painel");
 }
 
 /** Apagar a própria conta (RGPD/LGPD). Confirma com o email; a base de dados trata das organizações. */
@@ -259,7 +285,8 @@ export async function deleteMyAccountAction(_: FormState, formData: FormData): P
 }
 
 /** Sair da organização ativa (a última proprietária não pode sair). */
-export async function leaveOrganizationAction(_: FormState): Promise<FormState> {
+export async function leaveOrganizationAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const session = await requireOnboardedSession();
   const { m } = await getI18n();
   if (!session.active) return { status: "error", message: m.errors.forbidden };
@@ -271,6 +298,7 @@ export async function leaveOrganizationAction(_: FormState): Promise<FormState> 
 
 /** Apagar a organização ativa (só proprietários, confirmando o nome). */
 export async function deleteOrganizationAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const session = await requireOnboardedSession();
   const { m } = await getI18n();
   if (!session.active) return { status: "error", message: m.errors.forbidden };

@@ -61,6 +61,7 @@ Plano completo e dependências externas em [EXPANSION_PLAN.md](EXPANSION_PLAN.md
 | Despesas e receitas: contacto, projeto, centro de custo, tipo de custo, vencimento, imposto incluído, método de pagamento, n.º de documento | Testado (BD) | `business.test.ts` (âmbito, moeda do projeto, coerência do imposto) |
 | Pagamentos pendentes e parciais; saldo e relatórios em base de caixa | Testado (BD) | `business.test.ts` |
 | A receber e a pagar, vencidos, marcar como liquidado | Testado | E2E em produção |
+| Registar, editar e eliminar valores na própria página "A receber e a pagar" (pessoal e organização); "Por pagar/Por receber" ao lançar, também no registo rápido | Testado (em produção) | `open-items.test.ts` (16, incluindo acessos cruzados); E2E `open-items.spec.ts` contra produção (desktop e telemóvel, 23/11/2026) |
 | Previsto vs. real por projeto e por tipo de custo, alerta de ultrapassagem | Testado (motor) | `project.test.ts` (inclui o exemplo 300 € → 350 €) |
 | Painel com valores em aberto, projetos e orçamentos recentes | Implementado | — |
 | Comprovativo anexado (ficheiro) | Não iniciado | Supabase Storage com RLS; fica para a fase de compras |
@@ -91,7 +92,7 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Editar recorrentes (sem mudar o calendário) | Testado | `recurring-attachments.test.ts` + E2E |
 | Recorrentes com ligações, pendentes e vencimento | Testado | `recurring-attachments.test.ts` (servidor) + E2E |
 | Anexos (enviar, abrir, remover; tipos e tamanho) | Testado | RLS em `recurring-attachments.test.ts`; E2E em produção (desktop e telemóvel) |
-| Ficheiros do Storage ao apagar a conta ou a organização | Testado (BD) | `account_deletion_files` / `organization_deletion_files` (migration 2700) em `account-org-deletion.test.ts`; o servidor apaga os ficheiros antes de apagar |
+| Ficheiros do Storage ao apagar a conta ou a organização | Testado (BD) | `account_deletion_files` / `organization_deletion_files` (migration 3700) em `account-org-deletion.test.ts`; o servidor apaga os ficheiros antes de apagar |
 
 ## Prompt 03 · Fase 3: CRM
 
@@ -194,6 +195,89 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Documento bloqueado depois de emitido (conteúdo, linhas, estados) | Testado | `invoicing.test.ts` |
 | Brasil (NF-e/NFS-e) | Não iniciado | Outro fornecedor certificado |
 
+## Dual Workspace · Fase 1: auditoria e revisão
+
+Auditoria em [DUAL_ARCHITECTURE_AUDIT.md](DUAL_ARCHITECTURE_AUDIT.md), problemas em [QA_REVIEW.md](QA_REVIEW.md).
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Auditoria da arquitetura, zona visual protegida e plano | Implementado | `DUAL_ARCHITECTURE_AUDIT.md` |
+| QA-01: introduzir valores em "A Receber" e "A Pagar" | Testado | `open-items.test.ts`; E2E `open-items.spec.ts` |
+| QA-02 e QA-11: eliminar movimento ou anexo só no contexto ativo; ficheiros removidos do Storage | Testado | E2E `recurring-attachments.spec.ts` (verifica o ficheiro no Storage) |
+| QA-08 a QA-10, QA-12, QA-14, QA-15 | Não iniciado | Ver `QA_REVIEW.md` |
+
+## Dual Workspace · Fase 2: workspaces, conta única e membros
+
+Modelo em [WORKSPACE_DATA_MODEL.md](WORKSPACE_DATA_MODEL.md) (opção A: camada sobre o modelo atual, sem migrar dados).
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Vistas `workspaces` e `workspace_members` (só leitura, RLS das tabelas de origem) | Testado (BD) | `workspaces.test.ts` (14, com acessos cruzados, suspensão e anónimos). Aplicada em produção a 23/11/2026 |
+| `can_access_workspace` (pessoal só o próprio; empresa por membro ativo ou permissão) | Testado (BD) | `workspaces.test.ts` |
+| Espaço pessoal garantido e idempotente (`ensure_personal_workspace`, também na sessão) | Testado (BD) | `workspaces.test.ts` (idempotência, conta antiga) |
+| `lib/workspace.ts`: workspace ativo, âmbito por módulo, lista, chave e resolução; `financeScope`, `businessScope` e `quotesScope` derivados | Testado | `workspace.test.ts` (6); E2E `accounts`, `finance`, `business`, `open-items`, `notifications-reports` (14, desktop e telemóvel) |
+| QA-07: erro ao mudar de contexto passa a ser mostrado | Implementado | O caminho de erro não tem teste automático; a mudança normal está coberta pelo E2E `accounts` |
+
+## Dual Workspace · Fase 3: separação dos dados e segurança no servidor
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Gravações só no workspace que estava no ecrã (QA-03): campo `__workspace` em todos os formulários, `guardWorkspace` em 78 ações, falha fechada | Testado | `workspace.test.ts`, `workspace-guard-coverage.test.ts`; E2E `workspace-guard.spec.ts` (duas abas) |
+| Invariantes de isolamento em todas as tabelas com âmbito | Testado (BD) | `isolation.test.ts` (14) |
+| Gatilho `workspace_immutable` em todas as tabelas; auditoria de recorrências, anexos, orçamentos mensais e objetivos | Testado (BD) | `isolation.test.ts`. Migration 2800 aplicada em produção a 23/11/2026 |
+| QA-05: importação só com categorias do workspace ativo | Testado | E2E `bank-import.spec.ts` |
+| E2E completos com o código da fase | 49 a passar, 1 ignorado, 12 dependentes de chaves que a app local não tem | `QA_REVIEW.md` |
+
+## Dual Workspace · Fase 4: seletor de contexto e navegação adaptativa
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Menu por workspace (QA-04): pessoal sem módulos de empresa sem uso; organização por permissão de leitura | Testado | `modules.test.ts`; E2E `workspace-nav.spec.ts`, `review-settings.spec.ts` |
+| Convites pendentes no seletor, aceites sem o link | Testado (em produção) | `my-invitations.test.ts` (7); E2E `workspace-nav.spec.ts` contra produção. Migration 2900 aplicada a 23/11/2026 |
+| Abas sincronizadas (BroadcastChannel e `/api/workspace` ao voltar à aba); estado do cliente recomeça ao mudar | Testado | E2E `workspace-nav.spec.ts` |
+| Contexto no endereço (`/app/pessoal/...`) | Não iniciado | Decisão: não mudar os 49 endereços; a guarda de gravação (Fase 3) e a sincronização cobrem o risco. Ver `DUAL_ARCHITECTURE.md` D7 |
+
+## Dual Workspace · Fase 5: ambiente pessoal
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Parcelas mensais com fim (§5.6): total ou por parcela, fim por número ou data, último dia do mês, cêntimos na última, "Parcela n de N", pagar uma a uma, cancelar restantes, alterar as seguintes; pessoal e empresa | Testado (em produção) | `financial-engine/src/installments.test.ts` (8), `database/tests/installments.test.ts` (19, paridade motor/SQL); E2E `installments.spec.ts` contra produção. Migration 3000 aplicada a 23/11/2026 |
+| Orçamento do mês mostra o previsto por pagar à parte do gasto | Implementado | Sem E2E próprio |
+| Calendário com vencimentos previstos e saldo previsto por moeda | Testado | `commitments.test.ts` (motor e paridade com o Postgres, 36); E2E `personal-today.spec.ts` |
+| Assinaturas e compromissos fixos (custo mensal e anual equivalente) | Testado | Idem |
+| Dívidas (parcelamentos e outros valores por pagar) | Testado | Idem |
+| Hoje: próximos pagamentos, orçamento disponível, objetivos | Testado | Idem |
+| Menu pessoal da secção 5 | Testado | E2E `workspace-nav.spec.ts` |
+| Personalizar os cartões do Hoje | Não iniciado | Precisa de uma preferência guardada (migration) |
+| Importar movimentos de integrações autorizadas | Bloqueado | Sem fornecedor de open banking; existe a importação de extratos CSV/OFX |
+
+## Modelos de orçamento com preços (edições 2026-11 e 2026-12)
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| 395 serviços com preço recomendado, faixa de mercado, materiais e composição (PT sem IVA, BR com impostos), com fontes e versão | Testado (BD) | `quote-models.test.ts`. Migrations 3100 e 3200 aplicadas em produção a 24/11/2026 |
+| Novo orçamento → categoria → serviço → quantidade (IVA 23 % opcional em Portugal) → orçamento pré-preenchido, totais pelo motor no servidor | Publicado e testado em produção | `service-models.test.ts`; E2E `quote-models.spec.ts` a passar em produção (desktop e telemóvel), com a correção QA-18 |
+| Referência do modelo (preço e faixa de mercado) no editor, só para o profissional | Implementado | Idem |
+| Secções por serviço no editor, no documento do cliente e no PDF gerado no servidor (migration 3400) | Publicado e testado em produção | `quote-sections.test.ts`, `quote-document.test.ts`, `quote-pdf.test.ts`. Migration 3400 aplicada a 27/11/2026; E2E `quote-models`, `quotes`, `quote-discounts` e `crm` a passar em produção |
+| Vários serviços de uma vez (até 40), cada um com a sua quantidade; a referência de mercado só aparece quando o orçamento vem de um único serviço | Publicado e testado em produção | `service-models.test.ts`; E2E `quote-models.spec.ts` (dois serviços) |
+| PDFs do pacote para descarregar (com sessão) | Implementado | `apps/web/public/modelos/` |
+| Edição 2026-12 (pedido do dono da app): preços revistos pela média nacional publicada (BR antes: capitais do Sudeste), 742 serviços (PT 334, BR 408), fonte por serviço no pacote | Publicado e testado em produção | `quote-models.test.ts` (ids da 2026-11 mantidos, fonte em todos os serviços). Migration 3300 aplicada a 24/11/2026; E2E `quote-models.spec.ts` a passar em produção |
+
+## Dual Workspace · Fase 6: ambiente empresarial
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Menu empresarial pela ordem do §6, com as áreas filtradas por permissões; Clientes e Fornecedores separados | Publicado e testado em produção | E2E `workspace-nav.spec.ts` |
+| Hoje da empresa (§6.1): saldo registado, lucro, rentabilidade, previsto a 30 dias, a receber/a pagar, orçamentos pendentes, projetos, alertas e mercado | Publicado e testado em produção | `business-pulse.test.ts`; E2E `business-today.spec.ts` |
+
+## Dual Workspace · Fases 7 a 10
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Transferências entre o pessoal e empresas (rever, confirmar, reverter), atómicas e idempotentes | Publicado e testado em produção | `cross-workspace-transfers.test.ts`; E2E `transfers.spec.ts` (desktop e telemóvel) |
+| ANEN AI com contexto pessoal e empresarial separados, ferramentas validadas no servidor | Testado | `ai/context.test.ts`, `ai/tools.test.ts` |
+| Limites dos planos versionados e validados na base; administração dos limites | Testado (BD); sem valores (decisão do dono da app) | `plan-limits.test.ts` |
+| Identidade visual intacta em todas as fases | Verificado | `git diff` dos ficheiros de logótipo, ícone, `packages/ui`, `globals.css` e `layout.tsx` desde o início do Dual Workspace: sem alterações |
 ## Lançamento
 
 | Funcionalidade | Estado | Evidência |
@@ -216,5 +300,5 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 
 ## Testes
 
-- **396 testes automáticos** (`npm test`): motores financeiro, de orçamentos, de receitas, de projetos, do plano do mês, do histórico de preços, do stock e dos relatórios; validação; i18n; RLS e acessos cruzados em Postgres 17 real (PGlite).
+- **576 testes automáticos** (`npm test`, 02/12/2026): motores financeiro, de orçamentos, de receitas, de projetos, do plano do mês, do histórico de preços, do stock e dos relatórios; validação; i18n; RLS e acessos cruzados em Postgres 17 real (PGlite).
 - **42 testes E2E (21 cenários × desktop e telemóvel)** (`npx playwright test`) contra produção, todos a passar a 22/11/2026.

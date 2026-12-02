@@ -4,6 +4,7 @@ import { financialHealth } from "@anen/financial-engine";
 import { format, formatMoney } from "@anen/i18n";
 import { ActivityList } from "@/components/activity-list";
 import { BusinessOverview } from "@/components/business-overview";
+import { BusinessToday } from "@/components/business-today";
 import { MonthlyChart } from "@/components/charts";
 import { EmptyFinance, FinanceKpis, TransactionList } from "@/components/finance-ui";
 import { businessScope } from "@/lib/business";
@@ -23,13 +24,14 @@ import { roleName } from "@/lib/errors";
 import { getI18n } from "@/lib/i18n";
 import { INVITATION_COLUMNS, profileNames, recentAudit } from "@/lib/org-data";
 import { can, requireOnboardedSession } from "@/lib/session";
+import { PersonalToday } from "@/components/personal-today";
 
-export const metadata: Metadata = { title: "Painel" };
+export const metadata: Metadata = { title: "Hoje" };
 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periodo?: string | string[]; saiu?: string; organizacao?: string }>;
+  searchParams: Promise<{ periodo?: string | string[]; saiu?: string; organizacao?: string; contexto?: string }>;
 }) {
   const { m, locale } = await getI18n();
   const sp = await searchParams;
@@ -111,6 +113,9 @@ export default async function DashboardPage({
   return (
     <>
       {notice ? <Alert tone="success">{notice}</Alert> : null}
+      {sp.contexto === "alterado" ? (
+        <Alert tone="info">{format(m.dashboard.workspaceChanged, { workspace: active?.organization.name ?? m.dashboard.personalWorkspace })}</Alert>
+      ) : null}
       <InstallApp m={m} compact />
       <section className="shine relative overflow-hidden rounded-3xl border border-line bg-gradient-to-br from-brand/10 via-surface to-surface p-5 sm:p-8">
         <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-brand/15 blur-3xl" aria-hidden />
@@ -235,6 +240,18 @@ export default async function DashboardPage({
                 </Link>
               ))}
             </nav>
+            {active ? (
+              <BusinessToday
+                m={m}
+                locale={locale}
+                supabase={supabase}
+                fin={scope}
+                biz={biz}
+                quotes={qScope}
+                finance={finance}
+                alertsCount={intel ? intel.recommendations.filter((r) => r.kind !== "no_movements" && r.severity !== "low").length : null}
+              />
+            ) : (
             <FinanceKpis
               period={period}
               m={m}
@@ -247,6 +264,7 @@ export default async function DashboardPage({
               prevIncome={finance.prevIncome}
               prevExpense={finance.prevExpense}
             />
+            )}
             <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
               <div className="rounded-2xl border glass spot p-5 sm:p-6">
                 <MonthlyChart
@@ -281,7 +299,19 @@ export default async function DashboardPage({
                 </ButtonLink>
               </Section>
             </div>
-            <BusinessOverview m={m} locale={locale} supabase={supabase} fin={scope} biz={biz} minorUnits={finance.basics.minorUnits} />
+            {active ? null : (
+              <PersonalToday
+                m={m}
+                locale={locale}
+                supabase={supabase}
+                scope={scope}
+                today={finance.today}
+                minorUnits={finance.basics.minorUnits}
+                budgets={finance.budgets}
+                goals={finance.goals}
+              />
+            )}
+            <BusinessOverview m={m} locale={locale} supabase={supabase} fin={scope} biz={biz} minorUnits={finance.basics.minorUnits} showOpen={!active} />
           </>
         )}
       </section>

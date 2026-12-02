@@ -76,6 +76,7 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 | `produce_recipe(p_recipe_id, p_portions, p_occurred_on?, p_notes?)` | SECURITY DEFINER; exige `quotes.read` e `business.write`. Dá saída de cada ingrediente ligado: quantidade × porções ÷ porções da ficha ÷ (1 − desperdício), convertida (`private.unit_ratio`, espelho de `units.ts`), 3 casas a meio para cima, mínimo 0,001. Tudo ou nada; `recipe_no_stock_links` se nada está ligado. Os movimentos ficam com `production_id` (só esta função o pode pôr). |
 | `recipe_price_updates(p_recipe_id?)` | SECURITY INVOKER. Ingredientes ligados com um preço mais recente do mesmo artigo (nome normalizado + unidade + moeda) no mesmo fornecedor, ou com o registo corrigido. |
 | `quote_items` (+, 1200) | `nature`: `product` ou `service` (por omissão `service`). |
+| `quote_items` (+, 3400) | `section`: secção (serviço) da linha, opcional, até 160 caracteres. Linhas seguidas com a mesma secção formam um grupo no editor, no documento e no PDF. `save_quote_content` grava-a (vazio = sem secção). |
 | `transactions` (+) | `contact_id`, `project_id`, `cost_center_id`, `cost_kind`, `due_on`, `net_minor` + `tax_minor` (soma = total), `settled_minor` (0 ≤ liquidado ≤ total; por omissão = total), `payment_status` gerado (pending, partial, paid), `payment_method`, `document_ref`. Ligações validadas por trigger: mesmo âmbito e, no projeto, mesma moeda. |
 | `finance_monthly`, `finance_by_category`, `account_balances` | Passam a somar `settled_minor` (caixa). |
 | `create_project_from_quote(p_quote_id)` | SECURITY INVOKER. Só orçamentos aceites; idempotente; reutiliza ou cria o cliente. |
@@ -136,6 +137,67 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 | `fiscal_documents` | Cópia local dos documentos emitidos no InvoiceXpress: fatura, fatura-recibo, fatura simplificada, nota de crédito, guia de transporte e de remessa. `provider_id`, `proprietary_uid` (idempotência), `sequence_number`, `atcud`, `saft_hash`, `at_doc_code` (código AT das guias), cliente (fotografia), ligações a contacto, orçamento, projeto, movimento e documento de origem. Depois de emitido, o conteúdo fica bloqueado; estados draft → final/settled → canceled (com motivo). Só os rascunhos se apagam. |
 | `fiscal_document_lines` | Linhas (nome ≤ 60, quantidade, preço, IVA, desconto, artigo de stock); bloqueadas depois de emitido. |
 
+## Workspaces (migration 2700, Dual Workspace Fase 2)
+
+Detalhe em [WORKSPACE_DATA_MODEL.md](WORKSPACE_DATA_MODEL.md).
+
+| Objeto | Notas |
+|---|---|
+| `workspaces` (vista) | `security_invoker`. O espaço pessoal (`PERSONAL`, id = utilizador, de `user_preferences`) e as organizações em que a pessoa é membro ativo (`BUSINESS`). Só leitura |
+| `workspace_members` (vista) | No pessoal, o próprio como `owner`; nas organizações, `organization_members` com a chave da função. Só leitura |
+| `private.can_access_workspace(type, id, permission?)` / `public.can_access_workspace` | Pessoal só o próprio; empresarial: membro ativo ou `has_org_permission` |
+| `ensure_personal_workspace()` | SECURITY DEFINER, idempotente: repõe o perfil e as preferências em falta sem alterar o que existe |
+
+## Workspace imutável e auditoria (migration 2800, Dual Workspace Fase 3)
+
+| Objeto | Notas |
+|---|---|
+| `private.prevent_workspace_change()` + gatilho `workspace_immutable` | BEFORE UPDATE em todas as tabelas com `organization_id`/`owner_user_id` (exceto `audit_logs`): recusa mudar o workspace de um registo (`workspace_immutable`), para qualquer papel. Uniformiza a proteção que antes estava espalhada por gatilhos de cada tabela |
+| Auditoria nova | `recurring_transactions`, `transaction_attachments`, `budgets` e `savings_goals` passam a escrever em `audit_logs` |
+
+## Convites no seletor (migration 2900, Dual Workspace Fase 4)
+
+| Função | Notas |
+|---|---|
+| `my_invitations()` | SECURITY DEFINER. Convites pendentes, não expirados nem revogados, para o email confirmado de quem pede, de organizações onde ainda não é membro. Sem `token_hash` |
+| `accept_my_invitation(p_invitation_id)` | As regras de `accept_invitation(token)`, pelo id. Um convite de outra pessoa devolve `invitation_invalid` (não revela que existe) |
+
+## Parcelas (migration 3000, Dual Workspace Fase 5)
+
+| Objeto | Notas |
+|---|---|
+| `installment_plans` | Plano de parcelas mensais: tipo, descrição, conta, categoria e contacto opcionais, moeda, `total_minor`, `installment_count` (1 a 360), `due_day` (1 a 31), `start_on`, `first_due_on`, `last_due_on`, `cancelled_at`/`cancelled_from`. Só leitura (`finance.read`); escreve-se pelas funções. `workspace_immutable` e auditoria |
+| `transactions` (+) | `installment_plan_id` e `installment_number` (os dois ou nenhum; único por plano). Só as funções de parcelas os preenchem e não mudam depois (gatilho `transactions_installment_link`) |
+| `create_installment_plan(...)` | SECURITY DEFINER. Calcula as datas e os valores como `installmentSchedule` do motor e cria cada parcela como movimento pendente com vencimento |
+| `cancel_installments(plan, from?)` | Apaga as parcelas sem nada pago a partir de `from` (por omissão, a primeira por pagar) e marca o plano |
+| `update_installments_from(plan, from, amount?, due_day?)` | Altera as parcelas sem nada pago a partir de `from` e recalcula o total |
+
+## Transferências entre espaços (migration 3500, Dual Workspace Fase 7)
+
+| Tabela / função | Notas |
+|---|---|
+| `cross_workspace_transfers` | Origem e destino (tipo e id do espaço), os dois movimentos, valor, moeda, data, natureza (`owner_withdrawal`, `owner_contribution`, `reimbursement`, `loan`, `other`; não é classificação fiscal), estado (`completed`/`reverted`), referência comum `TRF-AAAAMMDD-XXXXXX`, `client_ref` único por pessoa (idempotência) e os movimentos de compensação. Leitura para quem lê as finanças de um dos lados; sem escrita direta |
+| `create_cross_workspace_transfer(p jsonb)` | SECURITY DEFINER: exige escrever finanças nos dois espaços, contas de cada espaço na mesma moeda, categorias opcionais do tipo certo; cria os dois movimentos e a transferência na mesma transação |
+| `revert_cross_workspace_transfer(id, motivo)` | Cria a entrada na origem e a saída no destino (compensação) e marca como revertida; repetir é inofensivo |
+| Gatilho `transactions_transfer_guard` | Os movimentos de uma transferência não mudam de valor, conta, tipo, moeda, data nem liquidação, e não se apagam à parte (a eliminação em cascata da organização ou da conta continua possível) |
+
+## Limites dos planos (migration 3600, Dual Workspace Fase 9)
+
+| Tabela / função | Notas |
+|---|---|
+| `plan_limits` | Plano, limite (`organizations`, `members`, `projects`, `quotes_per_month`, `market_watches`), valor (null = sem limite), data de vigência e fonte. Começa tudo sem limite (decisão do dono da app, 27/11/2026). Leitura para quem tem sessão |
+| Gatilhos `*_plan_limit` | Antes de criar: organizações (plano da conta de quem cria), membros ativos, projetos, orçamentos do mês e índices acompanhados (plano do espaço). Erro `plan_limit_reached` |
+| `admin_set_plan_limit` | Só administradores da plataforma; cria uma nova versão em vigor a partir de hoje |
+
+## Modelos de orçamento com preços (migrations 3100, 3200 e 3300)
+
+Fonte: pacotes em `data/modelos-orcamento/dados/modelos_orcamento_<edição>.json` (edições 2026-11 e 2026-12). As migrations 3100 (tabelas + 2026-11) e 3300 (só dados da 2026-12) são **geradas** por `scripts/quote-models/build-migration.mjs <edição>`; um teste confirma que são exatamente a saída do gerador. Uma edição nova acrescenta conjuntos e não apaga os anteriores (os orçamentos criados continuam ligados ao modelo de origem); a página usa a edição mais recente.
+
+| Tabela | Notas |
+|---|---|
+| `quote_model_sets` | Um por país e versão: moeda, `taxes_included`, nota de impostos, IVA sugerido (só Portugal: 23 %, continente, com referência legal), metodologia, fontes, aviso e `valid_from`. Leitura para quem tem sessão; sem escrita pelos clientes |
+| `quote_service_models` | 2026-11: 395 serviços (PT 195, BR 200); 2026-12: 742 (PT 334, BR 408), com os mesmos ids da edição anterior: categoria e modelo da app (`template_key`), nome, unidade, preço recomendado e faixa de mercado em cêntimos, materiais, nota e `composition` (linha, tipo, valor). Um gatilho garante que a composição soma o preço; uma restrição, que o preço está dentro da faixa |
+| `quotes` (+, 3200) | `service_model_set_id` e `service_model_key`: modelo de origem, mostrado ao profissional como referência (não vai para o documento do cliente) |
 ## Planos pagos (migrations 2500 e 2600)
 
 | Tabela / função | Notas |
@@ -146,7 +208,7 @@ Fonte de verdade: `supabase/migrations/*.sql`. Todas as tabelas têm RLS ativo.
 | `billing_confirm` | Só com o segredo `billing` (`private.app_secrets`), depois de o servidor confirmar com a InfinitePay; exige o valor completo; idempotente. |
 | `admin_confirm_billing` | Administrador da plataforma confirma uma transferência IBAN. |
 
-## Apagar conta e organização (migrations 2200 e 2700)
+## Apagar conta e organização (migrations 2200 e 3700)
 
 | Função | Notas |
 |---|---|

@@ -13,3 +13,7 @@ export * from "./report";
 export * from "./insights";
 export * from "./intelligence";
 export * from "./health";
+export * from "./installments";
+export * from "./commitments";
+export * from "./service-models";
+export * from "./business-pulse";

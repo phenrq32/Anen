@@ -4,6 +4,13 @@
  * `supabase gen types typescript --project-id <ref>` quando o projeto estiver ligado.
  */
 import type {
+  QuoteModelSet,
+  QuoteServiceModel,
+  InstallmentPlan,
+  CrossWorkspaceTransfer,
+  CrossWorkspaceTransferType,
+  Workspace,
+  WorkspaceMember,
   TransactionAttachment,
   FixedExpense,
   InvestmentOption,
@@ -168,6 +175,11 @@ export type Database = {
         Scope & { name: string; kind: TransactionCategory["kind"]; color?: string },
         Partial<Pick<TransactionCategory, "name" | "color" | "archived_at">>
       >;
+      installment_plans: Table<InstallmentPlan>;
+      cross_workspace_transfers: Table<CrossWorkspaceTransfer>;
+      plan_limits: Table<{ plan_key: string; limit_key: string; value: number | null; valid_from: string; source: string; updated_by: string | null; created_at: string }>;
+      quote_model_sets: Table<QuoteModelSet>;
+      quote_service_models: Table<QuoteServiceModel>;
       transactions: Table<
         FinanceTransaction,
         Scope & TxWrite & { import_ref?: string | null },
@@ -225,7 +237,7 @@ export type Database = {
       quote_templates: Table<QuoteTemplate>;
       quotes: Table<
         Quote,
-        Scope & QuoteWrite & { currency_code: string; number: string; template_key?: string | null },
+        Scope & QuoteWrite & { currency_code: string; number: string; template_key?: string | null; service_model_set_id?: string | null; service_model_key?: string | null },
         Partial<QuoteWrite & { status: Quote["status"]; currency_code: string }>
       >;
       quote_items: Table<QuoteItem, Omit<QuoteItem, "id">, Partial<Omit<QuoteItem, "id" | "quote_id">>>;
@@ -406,8 +418,59 @@ export type Database = {
         Partial<Pick<SavingsGoal, "name" | "target_minor" | "saved_minor" | "target_date">>
       >;
     };
-    Views: { [_ in never]: never };
+    Views: {
+      workspaces: { Row: Plain<Workspace>; Relationships: [] };
+      workspace_members: { Row: Plain<WorkspaceMember>; Relationships: [] };
+    };
     Functions: {
+      ensure_personal_workspace: { Args: Record<string, never>; Returns: string };
+      create_installment_plan: {
+        Args: {
+          p_org: string | null;
+          p_kind: "income" | "expense";
+          p_description: string;
+          p_account_id: string;
+          p_due_day: number;
+          p_start_on: string;
+          p_total_minor?: number | null;
+          p_per_minor?: number | null;
+          p_count?: number | null;
+          p_end_on?: string | null;
+          p_category_id?: string | null;
+          p_contact_id?: string | null;
+        };
+        Returns: string;
+      };
+      cancel_installments: { Args: { p_plan_id: string; p_from?: number | null }; Returns: number };
+      create_cross_workspace_transfer: {
+        Args: {
+          p: {
+            client_ref: string;
+            source_type: "PERSONAL" | "BUSINESS";
+            source_id: string;
+            source_account_id: string;
+            source_category_id: string | null;
+            destination_type: "PERSONAL" | "BUSINESS";
+            destination_id: string;
+            destination_account_id: string;
+            destination_category_id: string | null;
+            amount_minor: string;
+            transfer_date: string;
+            transfer_type: CrossWorkspaceTransferType;
+            description: string;
+          };
+        };
+        Returns: string;
+      };
+      revert_cross_workspace_transfer: { Args: { p_id: string; p_reason: string | null }; Returns: undefined };
+      admin_set_plan_limit: { Args: { p_plan: string; p_key: string; p_value: number | null; p_source: string }; Returns: undefined };
+      update_installments_from: { Args: { p_plan_id: string; p_from: number; p_amount_minor?: number | null; p_due_day?: number | null }; Returns: number };
+      my_invitations: {
+        Args: Record<string, never>;
+        Returns: { id: string; organization_id: string; organization_name: string; role_key: string; role_name: string; expires_at: string; created_at: string }[];
+      };
+      accept_my_invitation: { Args: { p_invitation_id: string }; Returns: string };
+      can_access_workspace: { Args: { p_type: string; p_id: string; p_permission?: string | null }; Returns: boolean };
       create_organization: {
         Args: {
           p_kind: OrganizationKind;

@@ -107,7 +107,7 @@ describe("apagar notificações", () => {
   });
 });
 
-// Ficheiros a apagar do Storage antes de apagar (migration 2700).
+// Ficheiros a apagar do Storage antes de apagar (migration 3700).
 describe("ficheiros a apagar antes da conta ou da organização", () => {
   const attach = (user: string, scope: { org?: string; owner?: string }, name: string) =>
     asUser(db, user, async (tx) => {

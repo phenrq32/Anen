@@ -1,12 +1,104 @@
 # Changelog
 
-## [0.23.0] · 02/12/2026 · Lançamento: planos pagos, páginas públicas e privacidade
+## [0.36.0] · 02/12/2026 · Lançamento: planos pagos, páginas públicas e privacidade
 - Planos pagos (migration 2500): preços em dados (Pro e Max, mensal e anual, R$ e €). Brasil: checkout da InfinitePay (Pix ou cartão); o plano só ativa depois de confirmar o pagamento e o valor com `payment_check`. Sem renovação automática.
 - Portugal: dois caminhos, lado a lado. Cartão pela InfinitePay, cobrado em reais ao preço do Brasil (a página diz o valor em reais e que o banco converte), ou transferência IBAN em euros, confirmada por um administrador em `/planos/admin` (migration 2600 inclui as receitas por período).
 - Página inicial pública para visitantes, política de privacidade e termos de utilização (pt-PT e pt-BR) com os fornecedores reais (Supabase, Vercel, Google Gemini, InfinitePay, InvoiceXpress, serviços de push). A entidade responsável vem das variáveis `LEGAL_*`; sem elas, a página diz que os dados ainda não foram publicados. Ligações no cadastro, no login e no rodapé. `robots.txt` e `sitemap.xml` só com as páginas públicas.
-- Apagar a conta ou a organização passa a apagar também os ficheiros anexados no Storage (`account_deletion_files`, `organization_deletion_files`, migration 2700, com as mesmas regras e erros das funções que apagam).
+- Apagar a conta ou a organização passa a apagar também os ficheiros anexados no Storage (`account_deletion_files`, `organization_deletion_files`, migration 3700, com as mesmas regras e erros das funções que apagam).
 - `.env.example` completo (push, cobrança, IBAN, entidade responsável).
-- Testes: 396 unitários; E2E novo `public-pages.spec.ts` e `billing.spec.ts` atualizado.
+- Testes: 576 unitários; E2E novo `public-pages.spec.ts` e `billing.spec.ts` atualizado.
+
+## [0.35.0] · 01/12/2026 · Correções no telemóvel
+- Correção: ao marcar como liquidado um valor a receber, o saldo descia em vez de subir. Causa: o formulário "Em aberto" assumia "despesa" quando não se escolhia o tipo. Agora é obrigatório escolher "A receber (entra dinheiro)" ou "A pagar (sai dinheiro)" (erro `kind_required`), e o botão diz "Marcar como recebido" ou "Marcar como pago" conforme o tipo.
+- Calendário no telemóvel: grelha do mês compacta com pontos nos dias com compromissos (toque leva à lista do dia), navegação numa linha, valores a receber a verde e liquidação direta na lista.
+- Auditoria no iPhone 13 de 35 páginas em pessoal e empresa: sem erros de consola, de página ou HTTP, e sem deslocamento horizontal.
+- Pagamento parcial (QA-10): em "A receber e a pagar", "Recebi uma parte" / "Paguei uma parte" regista só o valor recebido ou pago agora, sem editar o movimento e sem passar do que falta.
+- IA (QA-15): a resposta tem um tempo total de 95 s, abaixo do limite de 120 s da função na Vercel. Se o fornecedor demorar, aparece "O serviço de IA não respondeu" em vez do ecrã genérico de erro.
+- Retirada a integração do Stripe preparada nesta versão (decisão do dono da app; nunca foi publicada).
+- Sem migrations. Testes: unitários a passar; E2E `open-items`, `installments`, `business-today`, `business`, `personal-today`, `purchases-inventory`, `quotes`, `quote-discounts` e `review-settings` a passar (desktop e telemóvel) localmente contra a base de produção.
+
+## [0.34.0] · 27/11/2026 · Dual Workspace, Fases 7 a 9 (e revisão da Fase 10)
+- Fase 7, transferências entre ambientes (migration 3500, aprovada): Finanças → Transferências cria a saída num espaço e a entrada no outro com a mesma referência, numa só operação, depois de rever e confirmar. Permissão nos dois lados, sem duplicados, reversão por compensação e movimentos bloqueados. A ANEN não classifica a natureza fiscal; cada lado escolhe a sua categoria.
+- Fase 8, IA por espaço: `PERSONAL_AI_CONTEXT` e `BUSINESS_AI_CONTEXT`, cada um com as suas ferramentas, recusadas no servidor fora do contexto; nova ferramenta pessoal de orçamento e objetivos; a IA indica a origem e a data dos dados.
+- Fase 9, planos (migration 3600, aprovada): limites por plano versionados e validados na base (organizações, membros, projetos, orçamentos por mês, índices acompanhados), todos sem limite até o dono da app os definir na administração dos planos. O papel "accountant" aparece como Financeiro.
+- Publicado a 27/11/2026 (migrations 3500 e 3600 e deploy). E2E contra produção: 73 de 75; falha só `billing.spec.ts` (checkout da InfinitePay, QA-14 já conhecido).
+- Fase 10: identidade visual verificada (nenhum ficheiro de logótipo, ícone, cores, fontes ou tokens alterado). Testes: 572 unitários (`cross-workspace-transfers`, `plan-limits`, `ai/context`, `ai/tools`); E2E `transfers.spec.ts`.
+
+## [0.33.0] · 27/11/2026 · Dual Workspace, Fase 6: ambiente empresarial
+- Menu da empresa como pedido (§6): Hoje · Finanças · Orçamentos · Projetos · Clientes · Fornecedores · Compras · Inventário · Fichas técnicas · Inteligência de mercado · Relatórios · ANEN AI · Equipa · Definições (mais Faturação, Notificações, Alertas financeiros, Funções, Organização e Planos). As áreas sem permissão de leitura continuam fora do menu. Clientes e Fornecedores abrem os contactos filtrados e o menu marca o item certo.
+- "Hoje" da empresa (§6.1): saldo de caixa registado, resultado do período (lucro ou prejuízo), rentabilidade e saldo previsto a 30 dias, com o que já aconteceu separado do que está previsto; operação com a receber, a pagar (e atrasos), orçamentos pendentes, projetos ativos, alertas financeiros e oportunidades de mercado.
+- Motor `businessPulse` (testado). Sem migrations.
+- Testes: 552 unitários; E2E `business-today.spec.ts` e `workspace-nav.spec.ts` (ordem do menu empresarial).
+- Publicado a 27/11/2026. Suite E2E contra produção: 70 de 73 à primeira; `intelligence.spec.ts` passou ao repetir (resumo da IA lento); `billing.spec.ts` falha pelo QA-14 já conhecido (InfinitePay).
+
+## [0.32.0] · 27/11/2026 · Orçamento organizado por serviço e PDF gerado no servidor
+- Secções nas linhas do orçamento (migration 3400, aprovada pelo dono da app): "Pintura de T2 completo" e, por baixo, Tinta, Fita e lixas, Deslocação…, com subtotal por serviço. No editor a secção edita-se no cabeçalho, com "+ Linha nesta secção", "+ Secção" e remover secção. Os orçamentos criados a partir de modelos já vêm agrupados.
+- Documento para o cliente agrupado por serviço, legível no telemóvel (quantidade × preço por baixo de cada linha).
+- PDF gerado no servidor (`/api/orcamentos/[id]/pdf`, pdf-lib, fontes Inter e Manrope com licença OFL): funciona na app instalada no iPhone, onde "Imprimir" do navegador não está disponível. Botão "Descarregar PDF" no orçamento e no documento.
+- O documento deixa de ter a coluna "Tipo" por linha; produtos e serviços continuam separados nos totais.
+- Testes: 549 unitários (`quote-sections.test.ts`, `quote-document.test.ts`, `quote-pdf.test.ts`); E2E `quote-models.spec.ts` cobre secções, documento e PDF. Publicado a 27/11/2026 (migration 3400 e deploy); E2E `quote-models`, `quotes`, `quote-discounts` e `crm` a passar em produção.
+
+## [0.31.0] · 24/11/2026 · Novo orçamento com vários serviços de uma vez
+- Na lista de serviços com preço, escolhem-se vários serviços (até 40), cada um com a sua quantidade; o total aparece antes de criar. O orçamento junta as linhas de todos, identificadas pelo serviço ("Pintura · Tinta"), com margem 0 % e IVA opcional em Portugal.
+- Motor: `quoteLinesFromServiceModels` (pré-visualização e servidor usam a mesma função). Sem migrations.
+- Testes: unitários do motor; E2E `quote-models.spec.ts` com um caso de dois serviços. Publicado a 24/11/2026; E2E a passar em produção (desktop e telemóvel).
+
+## [0.30.0] · 24/11/2026 · Modelos de orçamento: preços revistos e mais serviços (edição 2026-12)
+- Preços revistos a pedido do dono da app: no Brasil passam a seguir a média nacional publicada (antes: capitais do Sudeste); em Portugal, as médias nacionais da Zaask. 108 serviços revistos no Brasil (descida média de 20 %) e 59 em Portugal (19 %); os que não tinham fonte nova ficam como estavam.
+- 347 serviços novos: Brasil 200 → 408, Portugal 195 → 334, em todas as 19 categorias. Cada serviço revisto ou novo tem a fonte do preço no pacote.
+- Nova edição sem apagar a anterior (migration 3300, gerada); os ids dos serviços mantêm-se. PDFs regenerados.
+- Testes: 539 unitários; `quote-models.test.ts` cobre as duas edições. Publicado a 24/11/2026 (migration 3300 e deploy); E2E `quote-models.spec.ts` a passar em produção.
+
+## [0.29.0] · 24/11/2026 · Modelos de orçamento com preços (Portugal e Brasil)
+- 395 serviços pré-prontos nas 19 categorias (PT sem IVA, BR com impostos): preço recomendado, faixa de mercado, materiais e composição pelas linhas de custo, com fontes, metodologia e versão (2026-11). Migrations 3100 (gerada a partir do pacote) e 3200.
+- Novo orçamento: categoria → serviço → quantidade, com pré-visualização do total e IVA opcional em Portugal; o orçamento fica pré-preenchido (margem 0 %, totais pelo motor no servidor) e mostra ao profissional a referência de mercado.
+- PDFs das tabelas para descarregar. Pacote guardado em `data/modelos-orcamento/`.
+- Testes: 537 unitários (`quote-models.test.ts`, `service-models.test.ts`); E2E `quote-models.spec.ts`.
+
+## [0.28.0] · 23/11/2026 · Dual Workspace, Fase 5 (parte 2): Hoje, assinaturas, dívidas e calendário
+- Finanças → Calendário (vencimentos previstos e saldo previsto por moeda), Assinaturas (compromissos fixos com custo mensal e anual) e Dívidas.
+- Hoje (pessoal): próximos pagamentos, orçamento disponível e objetivos. Menu pessoal da secção 5; o das empresas não muda.
+- Motor `commitments` com paridade com o Postgres. Sem migrations.
+- Testes: 528 unitários; E2E `personal-today.spec.ts`.
+
+## [0.27.0] · 23/11/2026 · Dual Workspace, Fase 5 (parte 1): parcelas mensais com fim
+- Finanças → Parcelas: despesas e receitas mensais até uma data ou um número de parcelas, com pré-visualização, "Parcela n de N" em Movimentos e em A receber e a pagar, pagamento parcela a parcela, cancelar as restantes e alterar as seguintes. Pessoal e empresa.
+- Motor `installmentSchedule`/`installmentProgress`; migration 3000 com o mesmo cálculo em SQL (teste de paridade).
+- Orçamentos mostram o previsto por pagar do mês à parte do gasto.
+- E2E: `installments.spec.ts`; abertura robusta do registo rápido (`e2e/ui.ts`, QA-16). Publicado e verificado em produção.
+
+## [0.26.0] · 23/11/2026 · Dual Workspace, Fase 4: seletor de contexto e navegação adaptativa
+- Menu por workspace (QA-04): no pessoal saem os módulos de empresa sem dados pessoais; numa organização, as áreas sem permissão de leitura. As Áreas do menu explicam a regra no pessoal.
+- Convites pendentes no seletor, aceites sem o link (migration 2900: `my_invitations`, `accept_my_invitation`).
+- Abas sincronizadas: BroadcastChannel e `/api/workspace` ao voltar à aba; o estado do cliente recomeça ao mudar de workspace.
+- Fase 3 publicada (migration 2800 e deploy). Corrigida uma corrida nos E2E de duas abas. Registados QA-14 (checkout InfinitePay em produção) e QA-15 (erro genérico numa falha da IA).
+- Testes: 462 unitários; E2E `workspace-nav.spec.ts`; `review-settings.spec.ts` adaptado.
+- Publicado em produção a 23/11/2026 (migration 2900 aplicada antes); 14 E2E a passar contra o site, incluindo o convite aceite no seletor.
+
+## [0.25.0] · 23/11/2026 · Dual Workspace, Fase 3: separação dos dados e segurança no servidor
+- Uma gravação só acontece no workspace que estava no ecrã (QA-03). Os formulários enviam `__workspace` (automático em `ActionForm` e `InlineAction`), 78 ações começam por `guardWorkspace` com falha fechada, e o painel avisa quando nada foi gravado.
+- Migration 2800: gatilho `workspace_immutable` em todas as tabelas com âmbito (uma regra única em vez de uma por tabela) e auditoria de recorrências, anexos, orçamentos mensais e objetivos.
+- A importação de extratos usa só as categorias do workspace ativo (QA-05). Concluir um anexo filtra pelo workspace ativo.
+- Testes: 452 unitários (`isolation.test.ts`, `workspace-guard-coverage.test.ts`, `checkWorkspaceKey`); E2E `workspace-guard.spec.ts` (duas abas); corrigida uma corrida em `income-period.spec.ts`. Documentação: `TESTING_DUAL_WORKSPACES.md`.
+
+## [0.24.1] · 23/11/2026 · Estado do pagamento visível ao lançar
+- "Estado do pagamento" sempre visível ao lançar, também no registo rápido. Despesa: Já pago / Por pagar / Pago em parte. Receita: Já recebido / Por receber / Recebido em parte. O vencimento aparece quando falta pagar. Antes, a opção estava escondida em "Mais detalhes" e não existia no registo rápido (QA-06).
+- A ação trata o estado do pagamento à parte dos detalhes: o registo rápido não apaga contacto, projeto nem imposto, e um movimento pago mantém o vencimento.
+- Testes: 429 unitários; E2E `open-items` alargado (registo rápido por pagar).
+- Publicado em produção a 23/11/2026, com a migration 2700 aplicada antes; `open-items` e `finance` passam contra o site publicado.
+
+## [0.24.0] · 23/11/2026 · Dual Workspace, Fase 2: workspaces, conta única e membros
+- Migration 2700 (só acrescenta, não altera dados): vistas só de leitura `workspaces` (o pessoal e as organizações de que a pessoa é membro ativo) e `workspace_members`; `can_access_workspace`; `ensure_personal_workspace` (idempotente).
+- `lib/workspace.ts`: workspace ativo, âmbito por módulo, lista, chave de cache e resolução que recusa organizações de que a pessoa não é membro. `financeScope`, `businessScope` e `quotesScope` passam a derivar daqui.
+- A sessão repõe o espaço pessoal de uma conta a que falte, em vez de a mandar para o login. Uma falha ao mudar de contexto passa a ser mostrada (QA-07).
+- Documentação: `DUAL_ARCHITECTURE.md`, `WORKSPACE_DATA_MODEL.md`, `DATABASE_SCHEMA.md`.
+- Testes: 429 unitários (`workspaces.test.ts` com 14, `workspace.test.ts` com 6); 14 E2E a passar (contas, finanças, empresa, a receber e a pagar, notificações), em desktop e telemóvel.
+
+## [0.23.0] · 23/11/2026 · Dual Workspace, Fase 1: auditoria, revisão e "A receber e a pagar"
+- "A receber e a pagar": formulário próprio na página (já como pendente; Receita é a receber, Despesa é a pagar; `?tipo=income`), e "Editar" e "Eliminar" em cada linha. Sem nenhuma conta, a página leva a criar uma. Antes só se criava um valor em aberto em Movimentos → Mais detalhes, e só se editava no mês selecionado.
+- Eliminar um movimento confirma primeiro que ele é do contexto ativo; só então remove os anexos do Storage e o movimento. Remover um anexo também passou a filtrar pelo contexto ativo.
+- Novos `DUAL_ARCHITECTURE_AUDIT.md` (auditoria, zona visual protegida, decisão para a Fase 2) e `QA_REVIEW.md` (12 problemas, com gravidade e estado).
+- Testes: 409 unitários (`open-items.test.ts`, 16 testes com acessos cruzados); E2E novo `open-items.spec.ts` e `recurring-attachments.spec.ts` alargado (o ficheiro sai do Storage ao eliminar o movimento), com `storageObjectExists` em `e2e/admin.ts`. 10 E2E a passar (desktop e telemóvel).
 
 ## [0.22.0] · 23/11/2026 · App instalável, notificações push, importador e mais
 - App instalável (PWA, grátis, sem lojas): manifesto com atalhos, ícones (incluindo adaptável e iPhone), service worker que nunca guarda páginas nem dados no aparelho (só ficheiros públicos), página "sem ligação", botão "Instalar" (Android/computador) e passos para o iPhone, no painel e em Definições → App no telemóvel.

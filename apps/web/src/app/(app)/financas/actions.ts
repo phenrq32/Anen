@@ -13,6 +13,8 @@ import {
   recurringLinksSchema,
   recurringSchema,
   transactionSchema,
+  installmentPlanSchema,
+  installmentUpdateSchema,
   periodDates,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MIME_TYPES,
@@ -24,6 +26,7 @@ import { financeScope, scopeFields, todayIn, type FinanceScope } from "@/lib/fin
 import { formString, type FormState } from "@/lib/form";
 import { getI18n } from "@/lib/i18n";
 import { requireOnboardedSession, type SessionContext } from "@/lib/session";
+import { guardWorkspace } from "@/lib/workspace-guard";
 
 const ok = (message?: string): FormState => ({ status: "success", ...(message ? { message } : {}) });
 
@@ -58,6 +61,7 @@ async function accountCurrency(session: SessionContext, accountId: string): Prom
 // Contas
 // ---------------------------------------------------------------------------
 export async function saveAccountAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -93,6 +97,7 @@ export async function saveAccountAction(_: FormState, formData: FormData): Promi
 }
 
 export async function toggleArchiveAccountAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -111,6 +116,7 @@ export async function toggleArchiveAccountAction(_: FormState, formData: FormDat
 // Movimentos
 // ---------------------------------------------------------------------------
 export async function saveTransactionAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -143,16 +149,9 @@ export async function saveTransactionAction(_: FormState, formData: FormData): P
   const amount = parseAmountInput(v.amount, account.minorUnit);
   if (amount === null || amount <= 0n) return { status: "error", fieldErrors: { amount: m.errors.amount_invalid } };
 
-  // Detalhes só existem no formulário completo; o registo rápido não os envia e não os altera.
-  const withDetails = formData.has("settlement");
-  let details = {};
-  if (withDetails) {
-    let tax: bigint | null = null;
-    if (v.tax) {
-      tax = parseAmountInput(v.tax, account.minorUnit);
-      if (tax === null || tax < 0n) return { status: "error", fieldErrors: { tax: m.errors.amount_invalid } };
-      if (tax > amount) return { status: "error", fieldErrors: { tax: m.errors.tax_invalid } };
-    }
+  // Estado do pagamento: vem de todos os formulários de lançamento, incluindo o registo rápido.
+  let settlementFields = {};
+  if (formData.has("settlement")) {
     let settled = amount;
     if (v.settlement === "pending") settled = 0n;
     if (v.settlement === "partial") {
@@ -160,15 +159,29 @@ export async function saveTransactionAction(_: FormState, formData: FormData): P
       if (partial === null || partial <= 0n || partial >= amount) return { status: "error", fieldErrors: { settled: m.errors.settled_invalid } };
       settled = partial;
     }
+    settlementFields = {
+      settled_minor: Number(settled),
+      // O vencimento só aparece quando falta pagar; num movimento pago mantém-se o que já tinha.
+      ...(formData.has("dueOn") ? { due_on: v.dueOn } : {}),
+    };
+  }
+
+  // Detalhes só existem no formulário completo; o registo rápido não os envia e não os altera.
+  let details = {};
+  if (formData.has("details")) {
+    let tax: bigint | null = null;
+    if (v.tax) {
+      tax = parseAmountInput(v.tax, account.minorUnit);
+      if (tax === null || tax < 0n) return { status: "error", fieldErrors: { tax: m.errors.amount_invalid } };
+      if (tax > amount) return { status: "error", fieldErrors: { tax: m.errors.tax_invalid } };
+    }
     details = {
       contact_id: v.contactId,
       project_id: v.projectId,
       cost_center_id: v.costCenterId,
       cost_kind: v.kind === "expense" ? v.costKind : null,
-      due_on: v.dueOn,
       net_minor: tax === null ? null : Number(amount - tax),
       tax_minor: tax === null ? null : Number(tax),
-      settled_minor: Number(settled),
       payment_method: v.paymentMethod,
       document_ref: v.documentRef,
     };
@@ -196,6 +209,7 @@ export async function saveTransactionAction(_: FormState, formData: FormData): P
     description: v.description,
     counterparty: v.counterparty,
     notes: v.notes,
+    ...settlementFields,
     ...details,
   };
   const result = v.id
@@ -211,13 +225,21 @@ export async function saveTransactionAction(_: FormState, formData: FormData): P
 }
 
 export async function deleteTransactionAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
   const id = formString(formData, "id");
-  // Os ficheiros no Storage não são apagados em cascata: remover antes do movimento.
+  // 1) O movimento tem de ser do contexto ativo: noutro contexto (por exemplo, uma aba antiga) nada é tocado.
+  const { data: tx } = await session.supabase.from("transactions").select("id").eq("id", id).eq(scope.column, scope.value).maybeSingle();
+  if (!tx) return { status: "error", message: m.errors.forbidden };
+  // 2) Os ficheiros no Storage não são apagados em cascata e a política do Storage só deixa
+  //    apagá-los enquanto o movimento existe: removem-se antes de eliminar o movimento.
   const { data: files } = await session.supabase.from("transaction_attachments").select("storage_path").eq("transaction_id", id);
-  if (files?.length) await session.supabase.storage.from(ATTACHMENTS_BUCKET).remove(files.map((f) => f.storage_path));
+  if (files?.length) {
+    const removed = await session.supabase.storage.from(ATTACHMENTS_BUCKET).remove(files.map((f) => f.storage_path));
+    if (removed.error) return { status: "error", message: m.errors.generic };
+  }
   const { error } = await session.supabase.from("transactions").delete().eq("id", id).eq(scope.column, scope.value);
   if (error) return { status: "error", message: errorMessage(m, error) };
   refresh();
@@ -242,11 +264,14 @@ export type PrepareAttachmentResult =
   | { ok: false; message: string };
 
 export async function prepareAttachmentAction(input: {
+  /** Workspace que estava no ecrã (QA-03). */
+  workspace: string;
   transactionId: string;
   fileName: string;
   mimeType: string;
   size: number;
 }): Promise<PrepareAttachmentResult> {
+  await guardWorkspace(input.workspace);
   const ctx = await writableScope();
   if ("error" in ctx) return { ok: false, message: ctx.error.message ?? "" };
   const { m, session, scope } = ctx;
@@ -282,11 +307,17 @@ export async function prepareAttachmentAction(input: {
 }
 
 /** Confirma o envio (o ficheiro tem de existir) ou desfaz o registo se o envio falhou. */
-export async function finishAttachmentAction(input: { id: string; uploaded: boolean }): Promise<{ ok: boolean; message?: string }> {
+export async function finishAttachmentAction(input: { workspace: string; id: string; uploaded: boolean }): Promise<{ ok: boolean; message?: string }> {
+  await guardWorkspace(input.workspace);
   const ctx = await writableScope();
   if ("error" in ctx) return { ok: false, message: ctx.error.message ?? "" };
-  const { m, session } = ctx;
-  const { data: row } = await session.supabase.from("transaction_attachments").select("id, storage_path").eq("id", input.id).maybeSingle();
+  const { m, session, scope } = ctx;
+  const { data: row } = await session.supabase
+    .from("transaction_attachments")
+    .select("id, storage_path")
+    .eq("id", input.id)
+    .eq(scope.column, scope.value)
+    .maybeSingle();
   if (!row) return { ok: false, message: m.errors.forbidden };
   const [folder, file] = [row.storage_path.slice(0, row.storage_path.lastIndexOf("/")), row.storage_path.slice(row.storage_path.lastIndexOf("/") + 1)];
   const { data: listed } = input.uploaded
@@ -301,13 +332,15 @@ export async function finishAttachmentAction(input: { id: string; uploaded: bool
 }
 
 export async function deleteAttachmentAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
-  const { m, session } = ctx;
+  const { m, session, scope } = ctx;
   const { data: row } = await session.supabase
     .from("transaction_attachments")
     .select("id, storage_path")
     .eq("id", formString(formData, "id"))
+    .eq(scope.column, scope.value)
     .maybeSingle();
   if (!row) return { status: "error", message: m.errors.forbidden };
   const removed = await session.supabase.storage.from(ATTACHMENTS_BUCKET).remove([row.storage_path]);
@@ -320,6 +353,7 @@ export async function deleteAttachmentAction(_: FormState, formData: FormData): 
 
 /** Marca um movimento pendente ou parcial como totalmente liquidado. */
 export async function markSettledAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -332,10 +366,44 @@ export async function markSettledAction(_: FormState, formData: FormData): Promi
   return ok();
 }
 
+/** Pagamento parcial (QA-10): soma o valor recebido ou pago agora ao já liquidado, sem passar do total. */
+export async function settlePartAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const ctx = await writableScope();
+  if ("error" in ctx) return ctx.error;
+  const { m, session, scope } = ctx;
+  const id = formString(formData, "id");
+  const { data: tx } = await session.supabase
+    .from("transactions")
+    .select("amount_minor, settled_minor, account_id, kind")
+    .eq("id", id)
+    .eq(scope.column, scope.value)
+    .maybeSingle();
+  if (!tx) return { status: "error", message: m.errors.forbidden };
+  const account = await accountCurrency(session, tx.account_id);
+  if (!account) return { status: "error", message: m.errors.account_invalid };
+  const total = BigInt(tx.amount_minor);
+  const already = BigInt(tx.settled_minor);
+  const part = parseAmountInput(formString(formData, "part"), account.minorUnit);
+  if (part === null || part <= 0n || part > total - already) return { status: "error", fieldErrors: { part: m.errors.part_invalid } };
+  const { data: updated, error } = await session.supabase
+    .from("transactions")
+    .update({ settled_minor: Number(already + part) })
+    .eq("id", id)
+    .eq(scope.column, scope.value)
+    .eq("settled_minor", tx.settled_minor) // outra liquidação ao mesmo tempo não se perde
+    .select("id");
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  if (!updated?.length) return { status: "error", message: m.errors.generic };
+  refresh();
+  return ok(tx.kind === "income" ? m.finance.open.partReceivedSaved : m.finance.open.partPaidSaved);
+}
+
 // ---------------------------------------------------------------------------
 // Centros de custo (permissão business.write)
 // ---------------------------------------------------------------------------
 export async function saveCostCenterAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const scope = businessScope(session);
@@ -349,6 +417,7 @@ export async function saveCostCenterAction(_: FormState, formData: FormData): Pr
 }
 
 export async function archiveCostCenterAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const { m } = await getI18n();
   const session = await requireOnboardedSession();
   const scope = businessScope(session);
@@ -367,6 +436,7 @@ export async function archiveCostCenterAction(_: FormState, formData: FormData):
 // Recorrentes
 // ---------------------------------------------------------------------------
 export async function saveRecurringAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -436,6 +506,7 @@ function recurringLinkColumns(
 
 /** Edição de uma recorrência: valor, descrição, categoria, fim e ligações (o calendário não muda). */
 export async function updateRecurringAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -480,6 +551,7 @@ export async function updateRecurringAction(_: FormState, formData: FormData): P
 }
 
 export async function toggleRecurringAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -494,6 +566,7 @@ export async function toggleRecurringAction(_: FormState, formData: FormData): P
 }
 
 export async function deleteRecurringAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -507,6 +580,7 @@ export async function deleteRecurringAction(_: FormState, formData: FormData): P
 // Orçamentos e objetivos
 // ---------------------------------------------------------------------------
 export async function saveBudgetAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -546,6 +620,7 @@ export async function saveBudgetAction(_: FormState, formData: FormData): Promis
 }
 
 export async function deleteBudgetAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -556,6 +631,7 @@ export async function deleteBudgetAction(_: FormState, formData: FormData): Prom
 }
 
 export async function saveGoalAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -586,6 +662,7 @@ export async function saveGoalAction(_: FormState, formData: FormData): Promise<
 }
 
 export async function deleteGoalAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -599,6 +676,7 @@ export async function deleteGoalAction(_: FormState, formData: FormData): Promis
 // Categorias
 // ---------------------------------------------------------------------------
 export async function saveCategoryAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -615,6 +693,7 @@ export async function saveCategoryAction(_: FormState, formData: FormData): Prom
 }
 
 export async function archiveCategoryAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
   const ctx = await writableScope();
   if ("error" in ctx) return ctx.error;
   const { m, session, scope } = ctx;
@@ -626,4 +705,104 @@ export async function archiveCategoryAction(_: FormState, formData: FormData): P
   if (error) return { status: "error", message: errorMessage(m, error) };
   refresh();
   return ok();
+}
+
+// ---------------------------------------------------------------------------
+// Parcelas mensais com fim (Fase 5, §5.6): o cálculo é feito na base de dados
+// (create_installment_plan), igual ao motor installmentSchedule.
+// ---------------------------------------------------------------------------
+export async function createInstallmentPlanAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const ctx = await writableScope();
+  if ("error" in ctx) return ctx.error;
+  const { m, session, scope } = ctx;
+  const parsed = installmentPlanSchema.safeParse({
+    kind: formString(formData, "kind"),
+    description: formString(formData, "description"),
+    accountId: formString(formData, "accountId"),
+    categoryId: formString(formData, "categoryId"),
+    contactId: formString(formData, "contactId"),
+    amountMode: formString(formData, "amountMode"),
+    amount: formString(formData, "amount"),
+    endMode: formString(formData, "endMode"),
+    count: formString(formData, "count"),
+    endOn: formString(formData, "endOn"),
+    dueDay: formString(formData, "dueDay"),
+    startOn: formString(formData, "startOn"),
+  });
+  if (!parsed.success) return { status: "error", fieldErrors: translateFieldErrors(m, fieldErrors(parsed.error)) };
+  const v = parsed.data;
+  const account = await accountCurrency(session, v.accountId);
+  if (!account) return { status: "error", fieldErrors: { accountId: m.errors.account_invalid } };
+  const amount = parseAmountInput(v.amount, account.minorUnit);
+  if (amount === null || amount <= 0n) return { status: "error", fieldErrors: { amount: m.errors.amount_invalid } };
+  const { error } = await session.supabase.rpc("create_installment_plan", {
+    p_org: scope.orgId,
+    p_kind: v.kind,
+    p_description: v.description,
+    p_account_id: v.accountId,
+    p_due_day: v.dueDay,
+    p_start_on: v.startOn,
+    p_total_minor: v.amountMode === "total" ? Number(amount) : null,
+    p_per_minor: v.amountMode === "per" ? Number(amount) : null,
+    p_count: v.endMode === "count" ? Number(v.count) : null,
+    p_end_on: v.endMode === "date" ? v.endOn : null,
+    p_category_id: v.categoryId,
+    p_contact_id: v.contactId,
+  });
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  refresh();
+  return ok(m.finance.installments.saved);
+}
+
+export async function cancelInstallmentsAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const ctx = await writableScope();
+  if ("error" in ctx) return ctx.error;
+  const { m, session, scope } = ctx;
+  const planId = formString(formData, "planId");
+  // O plano tem de ser do workspace ativo (a função volta a verificar a permissão).
+  const { data: plan } = await session.supabase.from("installment_plans").select("id").eq("id", planId).eq(scope.column, scope.value).maybeSingle();
+  if (!plan) return { status: "error", message: m.errors.forbidden };
+  const { error } = await session.supabase.rpc("cancel_installments", { p_plan_id: plan.id });
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  refresh();
+  return ok(m.finance.installments.cancelled);
+}
+
+export async function updateInstallmentsFromAction(_: FormState, formData: FormData): Promise<FormState> {
+  await guardWorkspace(formData);
+  const ctx = await writableScope();
+  if ("error" in ctx) return ctx.error;
+  const { m, session, scope } = ctx;
+  const parsed = installmentUpdateSchema.safeParse({
+    planId: formString(formData, "planId"),
+    from: formString(formData, "from"),
+    amount: formString(formData, "amount"),
+    dueDay: formString(formData, "dueDay"),
+  });
+  if (!parsed.success) return { status: "error", fieldErrors: translateFieldErrors(m, fieldErrors(parsed.error)) };
+  const v = parsed.data;
+  const { data: plan } = await session.supabase
+    .from("installment_plans")
+    .select("id, currency_code")
+    .eq("id", v.planId)
+    .eq(scope.column, scope.value)
+    .maybeSingle();
+  if (!plan) return { status: "error", message: m.errors.forbidden };
+  let amount: bigint | null = null;
+  if (v.amount) {
+    const unit = await minorUnitFor(session, plan.currency_code);
+    amount = unit === null ? null : parseAmountInput(v.amount, unit);
+    if (amount === null || amount <= 0n) return { status: "error", fieldErrors: { amount: m.errors.amount_invalid } };
+  }
+  const { error } = await session.supabase.rpc("update_installments_from", {
+    p_plan_id: plan.id,
+    p_from: v.from,
+    p_amount_minor: amount === null ? null : Number(amount),
+    p_due_day: v.dueDay,
+  });
+  if (error) return { status: "error", message: errorMessage(m, error) };
+  refresh();
+  return ok(m.finance.installments.updated);
 }

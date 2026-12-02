@@ -1,47 +1,18 @@
 import "server-only";
 import { lookup, type Messages } from "@anen/i18n";
 import type { FinancialAccount, TransactionCategory } from "@anen/types";
-import { can, type SessionContext } from "@/lib/session";
+import type { SessionContext } from "@/lib/session";
+import { workspaceScope, type WorkspaceScope } from "@/lib/workspace";
 import type { ServerClient } from "@/lib/supabase/server";
 
 /**
- * Âmbito financeiro ativo: a organização do contexto atual ou as finanças pessoais.
+ * Âmbito financeiro do workspace ativo: a organização do contexto atual ou as finanças pessoais.
  * Determinado SEMPRE a partir da sessão no servidor; o cliente nunca escolhe o âmbito.
  */
-export interface FinanceScope {
-  orgId: string | null;
-  ownerId: string | null;
-  column: "organization_id" | "owner_user_id";
-  value: string;
-  canRead: boolean;
-  canWrite: boolean;
-  defaultCurrency: string;
-  timezone: string;
-}
+export type FinanceScope = WorkspaceScope;
 
 export function financeScope(session: SessionContext): FinanceScope {
-  if (session.active) {
-    return {
-      orgId: session.active.organization.id,
-      ownerId: null,
-      column: "organization_id",
-      value: session.active.organization.id,
-      canRead: can(session.active, "finance.read"),
-      canWrite: can(session.active, "finance.write"),
-      defaultCurrency: session.active.organization.currency_code,
-      timezone: session.active.organization.timezone,
-    };
-  }
-  return {
-    orgId: null,
-    ownerId: session.user.id,
-    column: "owner_user_id",
-    value: session.user.id,
-    canRead: true,
-    canWrite: true,
-    defaultCurrency: session.preferences.currency_code,
-    timezone: session.preferences.timezone,
-  };
+  return workspaceScope(session, { read: "finance.read", write: "finance.write" });
 }
 
 /** Campos de âmbito para inserções. */
@@ -113,4 +84,17 @@ export function sumByCurrency(items: Iterable<{ currency: string; amount: bigint
   const out = new Map<string, bigint>();
   for (const { currency, amount } of items) out.set(currency, (out.get(currency) ?? 0n) + amount);
   return out;
+}
+
+/** Número total de parcelas de cada plano presente nestes movimentos (para "Parcela 3 de 12"). */
+export async function loadInstallmentCounts(
+  supabase: ServerClient,
+  scope: FinanceScope,
+  transactions: readonly { installment_plan_id: string | null }[],
+): Promise<Map<string, number>> {
+  const ids = [...new Set(transactions.flatMap((t) => (t.installment_plan_id ? [t.installment_plan_id] : [])))];
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase.from("installment_plans").select("id, installment_count").in("id", ids).eq(scope.column, scope.value);
+  if (error) throw new Error("Falha ao carregar parcelas");
+  return new Map((data ?? []).map((p) => [p.id, p.installment_count]));
 }

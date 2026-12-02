@@ -36,6 +36,20 @@ describe("adaptador Gemini", () => {
     expect(bad).toHaveBeenCalledTimes(1);
   });
 
+  it("respeita o tempo total: sem tempo, não chama mais modelos e devolve uma falha clara (QA-15)", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{}", { status: 503 })) as unknown as typeof fetch;
+    await expect(
+      generate({ system: "s", contents: [], tools: [], apiKey: "k", models: ["a", "b"], fetchImpl, deadline: Date.now() + 1000 }),
+    ).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const slow = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      return new Response("{}", { status: 503 });
+    }) as unknown as typeof fetch;
+    await expect(generate({ system: "s", contents: [], tools: [], apiKey: "k", models: ["a"], fetchImpl: slow, deadline: Date.now() + 10_000 })).rejects.toBeInstanceOf(AiUnavailableError);
+    expect(slow).toHaveBeenCalledTimes(1);
+  });
+
   it("mantém a assinatura de pensamento e esconde os pensamentos do texto", async () => {
     const fetchImpl = vi.fn(async () =>
       ok([{ thought: true, text: "a pensar" }, { functionCall: { name: "pendentes", args: { tipo: "todos" } }, thoughtSignature: "SIG" }, { text: "Resposta" }]),
