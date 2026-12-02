@@ -69,13 +69,14 @@ self.addEventListener("notificationclick", (event) => {
   const link = (event.notification.data && event.notification.data.link) || "/notificacoes";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
-      for (const w of wins) {
-        if ("focus" in w) {
-          w.navigate(link);
-          return w.focus();
-        }
-      }
-      return self.clients.openWindow(link);
+      // navigate() só funciona em janelas controladas por este service worker e pode falhar (ex.: iPhone):
+      // nesse caso abre uma janela nova em vez de não fazer nada.
+      const win = wins.find((w) => "focus" in w);
+      if (!win) return self.clients.openWindow(link);
+      return win
+        .focus()
+        .then((w) => (w && "navigate" in w ? w.navigate(link) : null))
+        .catch(() => self.clients.openWindow(link));
     }),
   );
 });

@@ -203,8 +203,10 @@ h3 {
   }
 }
 
+/* "backwards" e não "both": com "both" a animação de transform fica aplicada depois de acabar e o elemento passa a
+   ser o bloco de referência dos filhos com position: fixed (a barra fixa do orçamento deixava de ficar presa ao ecrã). */
 main > * {
-  animation: rise-in 320ms ease-out both;
+  animation: rise-in 320ms ease-out backwards;
 }
 main > *:nth-child(2) {
   animation-delay: 40ms;
@@ -282,12 +284,14 @@ main > *:nth-child(n + 4) {
   border: 1px solid color-mix(in oklab, var(--color-paper) 13%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-paper) 12%, transparent);
 }
+@media (hover: hover) {
 .glass-btn:hover {
   background: color-mix(in oklab, var(--color-graphite-soft) 60%, transparent);
   border-color: color-mix(in oklab, var(--color-brand) 45%, transparent);
   box-shadow:
     inset 0 1px 0 color-mix(in oklab, var(--color-paper) 16%, transparent),
     0 6px 22px -10px rgb(255 133 27 / 0.45);
+}
 }
 }
 
@@ -305,8 +309,10 @@ main > *:nth-child(n + 4) {
 }
 .btn-sheen { position: relative; overflow: hidden; isolation: isolate; }
 .btn-sheen::before { z-index: 0; background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.35) 48%, transparent 66%); }
-.glass-btn:hover::before,
-.btn-sheen:hover::before { transform: translateX(120%); }
+@media (hover: hover) {
+  .glass-btn:hover::before,
+  .btn-sheen:hover::before { transform: translateX(120%); }
+}
 
 /* Holofote: um brilho suave que segue o ponteiro dentro de cartões (posição em --mx/--my, ver spotlight.tsx). */
 .spot { position: relative; }
@@ -320,7 +326,7 @@ main > *:nth-child(n + 4) {
   transition: opacity 300ms ease;
   background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgb(255 133 27 / 0.11), transparent 65%);
 }
-.spot:hover::after { opacity: 1; }
+@media (hover: hover) { .spot:hover::after { opacity: 1; } }
 html[data-motion="reduce"] .spot::after { display: none; }
 
 /* Entrada dos números e badges: pequeno "pop". */
@@ -351,7 +357,7 @@ html[data-motion="reduce"] .spot::after { display: none; }
   box-shadow: 0 10px 30px rgba(255, 133, 27, 0.35);
   transition: transform 180ms ease, box-shadow 180ms ease;
 }
-.fab:hover { box-shadow: 0 12px 40px rgba(255, 133, 27, 0.5); }
+@media (hover: hover) { .fab:hover { box-shadow: 0 12px 40px rgba(255, 133, 27, 0.5); } }
 .fab:active { transform: scale(0.94); }
 .fab::after {
   content: "";
@@ -373,10 +379,13 @@ html[data-motion="reduce"] .spot::after { display: none; }
 .lift {
   transition: transform 220ms cubic-bezier(.2,.8,.2,1), border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease;
 }
-.lift:hover {
-  transform: translateY(-3px);
-  border-color: rgba(255, 133, 27, 0.35);
-  box-shadow: 0 14px 40px -18px rgba(255, 133, 27, 0.35);
+/* No telemóvel o :hover fica "preso" depois de tocar: o cartão ficava levantado até tocar noutro sítio. */
+@media (hover: hover) {
+  .lift:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255, 133, 27, 0.35);
+    box-shadow: 0 14px 40px -18px rgba(255, 133, 27, 0.35);
+  }
 }
 .lift:active { transform: translateY(-1px) scale(0.99); }
 
@@ -394,7 +403,7 @@ html[data-motion="reduce"] .spot::after { display: none; }
 @keyframes shine { 0% { transform: translateX(-100%); } 25%, 100% { transform: translateX(100%); } }
 
 /* Listas que entram em cascata */
-.stagger > * { animation: rise-in 420ms cubic-bezier(.2,.8,.2,1) both; }
+.stagger > * { animation: rise-in 420ms cubic-bezier(.2,.8,.2,1) backwards; }
 .stagger > *:nth-child(2) { animation-delay: 60ms; }
 .stagger > *:nth-child(3) { animation-delay: 120ms; }
 .stagger > *:nth-child(4) { animation-delay: 180ms; }
@@ -438,6 +447,31 @@ dialog::backdrop { animation: fade-in 200ms ease-out; }
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+   Telemóvel
+   --------------------------------------------------------------------------- */
+/* iPhone: o Safari amplia a página ao tocar num campo com letra abaixo de 16 px e não volta a reduzir.
+   Nos ecrãs de toque os campos ficam com pelo menos 16 px. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+/* Com um diálogo aberto (registo rápido, gaveta "Mais", procura) a página por trás não desliza. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+/* Toque: sem o realce cinzento do Android/iOS e sem atraso de duplo toque nos botões. */
+a,
+button,
+summary,
+label {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 @media (prefers-reduced-motion: reduce) {

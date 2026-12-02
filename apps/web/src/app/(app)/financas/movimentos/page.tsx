@@ -81,7 +81,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const currencies = [...new Set([...incomeBy.keys(), ...expenseBy.keys()])].sort();
   const fmt = (v: bigint, c: string) => formatMoney(v, c, basics.minorUnits.get(c) ?? 2, locale);
 
-  const exportParams = new URLSearchParams({ mes: month, ...(account ? { conta: account } : {}), ...(category ? { categoria: category } : {}), ...(kind ? { tipo: kind } : {}) });
+  const exportParams = new URLSearchParams({ mes: month, ...(account ? { conta: account } : {}), ...(category ? { categoria: category } : {}), ...(kind ? { tipo: kind } : {}), ...(search ? { q: search } : {}) });
   const selectClass = "h-10 rounded-md border border-line bg-surface px-3 text-sm text-paper focus:border-brand focus:outline-none";
 
   return (
@@ -214,14 +214,14 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             installmentCounts={installmentCounts}
             attachments={{
               counts: attachmentCounts,
-              href: (tx) => `/financas/movimentos?mes=${month}&${scope.canWrite ? "editar" : "anexos"}=${tx.id}`,
+              href: (tx) => `/financas/movimentos?${exportParams.toString()}&${scope.canWrite ? "editar" : "anexos"}=${tx.id}`,
               label: (count) => format(m.finance.attachments.count, { count }),
             }}
             {...(scope.canWrite
               ? {
                   actions: (tx) => (
                     <div className="flex items-start gap-1">
-                      <Link href={`/financas/movimentos?mes=${month}&editar=${tx.id}`} className={buttonClass("ghost", "h-9 px-3")}>
+                      <Link href={`/financas/movimentos?${exportParams.toString()}&editar=${tx.id}`} className={buttonClass("ghost", "h-9 px-3")}>
                         {m.finance.tx.edit.split(" ")[0]}
                       </Link>
                       <DeleteTransactionButton m={m} id={tx.id} />

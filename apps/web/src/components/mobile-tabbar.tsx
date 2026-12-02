@@ -126,7 +126,7 @@ export function MobileTabBar({
             {labels.search}
           </button>
         </div>
-        <div className="flex flex-col gap-6 px-3 pb-8">
+        <div className="flex flex-col gap-6 px-3 pb-[calc(2rem+env(safe-area-inset-bottom))]">
           {header}
           <NavGroups groups={groups} onNavigate={() => sheet.current?.close()} />
         </div>
