@@ -3,7 +3,7 @@
 Estados: Não iniciado · Em desenvolvimento · Implementado · Testado · Aprovado · Bloqueado.
 "Testado" = coberto por testes automáticos que passam (unitários/RLS e E2E em produção). "Aprovado" exige validação humana, e nada está aprovado ainda.
 
-_Atualizado em 24/11/2026 (modelos de orçamento com preços)._ Produção: **https://anen-five.vercel.app** (Vercel + Supabase eu-west-1).
+_Atualizado em 02/12/2026 (preparação do lançamento)._ Produção: **https://anen-five.vercel.app** (Vercel + Supabase eu-west-1).
 
 ## Fase 1: Fundação
 
@@ -92,7 +92,7 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Editar recorrentes (sem mudar o calendário) | Testado | `recurring-attachments.test.ts` + E2E |
 | Recorrentes com ligações, pendentes e vencimento | Testado | `recurring-attachments.test.ts` (servidor) + E2E |
 | Anexos (enviar, abrir, remover; tipos e tamanho) | Testado | RLS em `recurring-attachments.test.ts`; E2E em produção (desktop e telemóvel) |
-| Ficheiros órfãos após apagar a conta de um utilizador | Não iniciado | Os registos são apagados em cascata; os ficheiros no Storage precisam de uma tarefa de limpeza |
+| Ficheiros do Storage ao apagar a conta ou a organização | Testado (BD) | `account_deletion_files` / `organization_deletion_files` (migration 3700) em `account-org-deletion.test.ts`; o servidor apaga os ficheiros antes de apagar |
 
 ## Prompt 03 · Fase 3: CRM
 
@@ -177,7 +177,10 @@ Auditoria completa em [CURRENT_IMPLEMENTATION_AUDIT.md](CURRENT_IMPLEMENTATION_A
 | Centro de inteligência: recomendações determinísticas (7 ou 30 dias vs. período anterior) com dados, impacto, prioridade e confiança, em todos os planos | Implementado | `intelligence.test.ts` (motor); E2E `intelligence.spec.ts` por correr em produção |
 | Resumo da ANEN AI por período, guardado (`ai_digests`), Pro e Max | Implementado | `ai-digests.test.ts` (RLS); E2E por correr |
 | Resumos enviados automaticamente (email ou push) | Bloqueado | Falta um serviço de email; o resumo é gerado a pedido |
-| Cobrança dos planos | Bloqueado | Conta Stripe (ou alternativa) e preços |
+| Cobrança dos planos: preços em dados (`plan_prices`), Pro/Max mensal e anual, R$ e € | Testado (BD) | `billing.test.ts` (preço do servidor, permissões, segredo, valor completo, idempotência, renovação) |
+| Brasil: checkout InfinitePay (Pix/cartão), ativação só depois de `payment_check` | Implementado | `billing.test.ts`, `checkout-url.test.ts`; E2E `billing.spec.ts` abre o checkout; **falta um pagamento real de teste** |
+| Portugal: cartão pela InfinitePay cobrado em reais (preço do Brasil) e transferência IBAN em euros confirmada por administrador | Implementado | Pedido em BRL coberto em `billing.test.ts`; E2E `billing.spec.ts` atualizado, por correr em produção |
+| Faturas das vendas dos planos (fatura PT / NFS-e BR) | Não iniciado | Decisão contabilística do titular |
 
 ## Faturação certificada (Portugal, via InvoiceXpress)
 
@@ -275,6 +278,13 @@ Modelo em [WORKSPACE_DATA_MODEL.md](WORKSPACE_DATA_MODEL.md) (opção A: camada 
 | ANEN AI com contexto pessoal e empresarial separados, ferramentas validadas no servidor | Testado | `ai/context.test.ts`, `ai/tools.test.ts` |
 | Limites dos planos versionados e validados na base; administração dos limites | Testado (BD); sem valores (decisão do dono da app) | `plan-limits.test.ts` |
 | Identidade visual intacta em todas as fases | Verificado | `git diff` dos ficheiros de logótipo, ícone, `packages/ui`, `globals.css` e `layout.tsx` desde o início do Dual Workspace: sem alterações |
+## Lançamento
+
+| Funcionalidade | Estado | Evidência |
+|---|---|---|
+| Página inicial pública (visitantes), com cadastro e entrada | Implementado | E2E `public-pages.spec.ts`, por correr em produção |
+| Política de privacidade e termos de utilização (pt-PT e pt-BR), ligados no cadastro, no login e no rodapé | Implementado | `i18n.test.ts` (paridade); E2E `public-pages.spec.ts`. **Requer revisão jurídica** e as variáveis `LEGAL_*` |
+| `robots.txt` e `sitemap.xml` só com as páginas públicas | Implementado | E2E `public-pages.spec.ts` |
 
 ## Fases seguintes
 
@@ -284,11 +294,11 @@ Modelo em [WORKSPACE_DATA_MODEL.md](WORKSPACE_DATA_MODEL.md) (opção A: camada 
 | 5: Fiscalidade PT/BR | Não iniciado | Validação jurídica/contabilística das regras e taxas (não se inventam taxas) |
 | 6: IA | Em desenvolvimento | ANEN AI e centro de inteligência feitos. Falta o envio automático dos resumos (serviço de email) |
 | 7: Marketplace | Não iniciado | Serviço de mapas (chave) e definição de regras de moderação |
-| 8: Monetização Free/Pro/Max | Não iniciado | Conta Stripe (ou alternativa) validada para PT e BR, preços dos planos |
+| 8: Monetização Free/Pro/Max | Em desenvolvimento | InfinitePay e IBAN feitos; falta um pagamento real de teste e a faturação das vendas |
 | 9: Mobile | Não iniciado | Conta Expo/EAS, Apple Developer e Google Play |
 | 10: Produção | Em desenvolvimento | Domínio próprio, SMTP próprio, plano Supabase com backups/PITR, monitorização |
 
 ## Testes
 
-- **537 testes automáticos** (`npm test`, 24/11/2026): motores financeiro, de orçamentos, de receitas, de projetos, do plano do mês, do histórico de preços, do stock e dos relatórios; validação; i18n; RLS e acessos cruzados em Postgres 17 real (PGlite).
+- **576 testes automáticos** (`npm test`, 02/12/2026): motores financeiro, de orçamentos, de receitas, de projetos, do plano do mês, do histórico de preços, do stock e dos relatórios; validação; i18n; RLS e acessos cruzados em Postgres 17 real (PGlite).
 - **42 testes E2E (21 cenários × desktop e telemóvel)** (`npx playwright test`) contra produção, todos a passar a 22/11/2026.

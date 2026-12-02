@@ -198,6 +198,22 @@ Fonte: pacotes em `data/modelos-orcamento/dados/modelos_orcamento_<edição>.jso
 | `quote_model_sets` | Um por país e versão: moeda, `taxes_included`, nota de impostos, IVA sugerido (só Portugal: 23 %, continente, com referência legal), metodologia, fontes, aviso e `valid_from`. Leitura para quem tem sessão; sem escrita pelos clientes |
 | `quote_service_models` | 2026-11: 395 serviços (PT 195, BR 200); 2026-12: 742 (PT 334, BR 408), com os mesmos ids da edição anterior: categoria e modelo da app (`template_key`), nome, unidade, preço recomendado e faixa de mercado em cêntimos, materiais, nota e `composition` (linha, tipo, valor). Um gatilho garante que a composição soma o preço; uma restrição, que o preço está dentro da faixa |
 | `quotes` (+, 3200) | `service_model_set_id` e `service_model_key`: modelo de origem, mostrado ao profissional como referência (não vai para o documento do cliente) |
+## Planos pagos (migrations 2500 e 2600)
+
+| Tabela / função | Notas |
+|---|---|
+| `plan_prices` | Preço por plano, moeda (BRL, EUR), período (1 ou 12 meses) e data de início. Mudar um preço é inserir uma linha. Só leitura para autenticados. |
+| `billing_orders` | Pedidos (`order_nsu` `anen-XXXXXXXXXXXX`), valor SEMPRE da tabela de preços, `provider` `infinitepay` (só BRL, também para clientes de Portugal) ou `bank_transfer`. Lidos pelo dono, por quem gere a organização e por administradores da plataforma. |
+| `create_billing_order` | Cria o pedido (pessoal, ou organização com `organization.update`). |
+| `billing_confirm` | Só com o segredo `billing` (`private.app_secrets`), depois de o servidor confirmar com a InfinitePay; exige o valor completo; idempotente. |
+| `admin_confirm_billing` | Administrador da plataforma confirma uma transferência IBAN. |
+
+## Apagar conta e organização (migrations 2200 e 3700)
+
+| Função | Notas |
+|---|---|
+| `delete_my_account`, `delete_organization` | Apagam em cascata (confirmação por email ou nome). |
+| `account_deletion_files`, `organization_deletion_files` | Devolvem os caminhos dos anexos no Storage que vão ficar órfãos, com as mesmas regras e erros, sem apagar nada. O servidor apaga esses ficheiros pela API do Storage e só depois chama as funções acima. |
 
 ## Próximas fases
 

@@ -33,12 +33,15 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   ]);
   const { data: limitRows } = await session.supabase.from("plan_limits").select("plan_key, limit_key, value, valid_from, source");
   const limits = currentPlanLimits(limitRows ?? [], new Date().toISOString().slice(0, 10));
-  const price = (plan: string, mo: number) => prices?.find((p) => p.plan_key === plan && p.currency_code === market && p.months === mo)?.price_minor ?? null;
+  const priceIn = (currency: Market, plan: string, mo: number) => prices?.find((p) => p.plan_key === plan && p.currency_code === currency && p.months === mo)?.price_minor ?? null;
+  const price = (plan: string, mo: number) => priceIn(market, plan, mo);
   const active = subs?.find((s) => !s.current_period_end || Date.parse(s.current_period_end) > Date.now());
   const currentKey = active?.plan_key ?? "free";
   const canBuy = !session.active || can(session.active, "organization.update");
-  const brazilReady = market === "BRL" && Boolean(infinitePayHandle());
-  const portugalReady = Boolean(process.env.BILLING_IBAN);
+  // A InfinitePay cobra sempre em reais (pedido em BRL, ao preço do Brasil); em Portugal fica ao lado do IBAN em euros.
+  const cardReady = Boolean(infinitePayHandle());
+  const brazilReady = market === "BRL" && cardReady;
+  const ibanReady = Boolean(process.env.BILLING_IBAN);
   const money = (minor: number) => formatMoney(BigInt(minor), market, 2, locale);
   const chip = (on: boolean) => cx("inline-flex h-9 items-center rounded-full border px-3.5 text-sm transition-colors", on ? "border-brand/40 bg-brand/10 text-paper" : "border-line text-muted hover:text-paper");
   const href = (next: { moeda?: Market; periodo?: string }) => {
@@ -125,30 +128,34 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
                   </li>
                 ) : null}
               </ul>
-              {c.key === "free" ? null : !canBuy ? null : market === "EUR" ? (
-                portugalReady ? (
-                  <BuyButton
-                    m={m}
-                    plan={c.key}
-                    months={months}
-                    bank
-                    label={isCurrent ? t.renew : currentKey === "max" && c.key === "pro" ? t.switchDown : format(t.subscribe, { plan: c.name })}
-                    {...(currentKey === "max" && c.key === "pro" ? { confirmMessage: t.downgradeWarning } : {})}
-                  />
-                ) : (
-                  <p className="rounded-xl border border-line px-3 py-2 text-sm text-muted">{t.portugalSoon}</p>
-                )
-              ) : !brazilReady ? (
-                <p className="rounded-xl border border-line px-3 py-2 text-sm text-muted">{t.unavailable}</p>
-              ) : (
-                <BuyButton
-                  m={m}
-                  plan={c.key}
-                  months={months}
-                  label={isCurrent ? t.renew : currentKey === "max" && c.key === "pro" ? t.switchDown : format(t.subscribe, { plan: c.name })}
-                  {...(currentKey === "max" && c.key === "pro" ? { confirmMessage: t.downgradeWarning } : {})}
-                />
-              )}
+              {c.key === "free" || !canBuy ? null : (() => {
+                const downgrade = currentKey === "max" && c.key === "pro";
+                const label = isCurrent ? t.renew : downgrade ? t.switchDown : format(t.subscribe, { plan: c.name });
+                const confirm = downgrade ? { confirmMessage: t.downgradeWarning } : {};
+                if (market === "BRL") {
+                  return brazilReady ? (
+                    <BuyButton m={m} plan={c.key} months={months} label={label} {...confirm} />
+                  ) : (
+                    <p className="rounded-xl border border-line px-3 py-2 text-sm text-muted">{t.unavailable}</p>
+                  );
+                }
+                const brl = priceIn("BRL", c.key, months);
+                const card = cardReady && brl !== null;
+                if (!card && !ibanReady) return <p className="rounded-xl border border-line px-3 py-2 text-sm text-muted">{t.portugalSoon}</p>;
+                return (
+                  <div className="flex flex-col gap-2">
+                    {card ? (
+                      <>
+                        <BuyButton m={m} plan={c.key} months={months} label={label} {...confirm} />
+                        <p className="text-xs text-subtle">{format(t.cardInReais, { amount: formatMoney(BigInt(brl), "BRL", 2, locale) })}</p>
+                      </>
+                    ) : null}
+                    {ibanReady ? (
+                      <BuyButton m={m} plan={c.key} months={months} bank variant={card ? "secondary" : "primary"} label={card ? t.payByTransfer : label} {...confirm} />
+                    ) : null}
+                  </div>
+                );
+              })()}
             </section>
           );
         })}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.36.0] · 02/12/2026 · Lançamento: planos pagos, páginas públicas e privacidade
+- Planos pagos (migration 2500): preços em dados (Pro e Max, mensal e anual, R$ e €). Brasil: checkout da InfinitePay (Pix ou cartão); o plano só ativa depois de confirmar o pagamento e o valor com `payment_check`. Sem renovação automática.
+- Portugal: dois caminhos, lado a lado. Cartão pela InfinitePay, cobrado em reais ao preço do Brasil (a página diz o valor em reais e que o banco converte), ou transferência IBAN em euros, confirmada por um administrador em `/planos/admin` (migration 2600 inclui as receitas por período).
+- Página inicial pública para visitantes, política de privacidade e termos de utilização (pt-PT e pt-BR) com os fornecedores reais (Supabase, Vercel, Google Gemini, InfinitePay, InvoiceXpress, serviços de push). A entidade responsável vem das variáveis `LEGAL_*`; sem elas, a página diz que os dados ainda não foram publicados. Ligações no cadastro, no login e no rodapé. `robots.txt` e `sitemap.xml` só com as páginas públicas.
+- Apagar a conta ou a organização passa a apagar também os ficheiros anexados no Storage (`account_deletion_files`, `organization_deletion_files`, migration 3700, com as mesmas regras e erros das funções que apagam).
+- `.env.example` completo (push, cobrança, IBAN, entidade responsável).
+- Testes: 576 unitários; E2E novo `public-pages.spec.ts` e `billing.spec.ts` atualizado.
+
 ## [0.35.0] · 01/12/2026 · Correções no telemóvel
 - Correção: ao marcar como liquidado um valor a receber, o saldo descia em vez de subir. Causa: o formulário "Em aberto" assumia "despesa" quando não se escolhia o tipo. Agora é obrigatório escolher "A receber (entra dinheiro)" ou "A pagar (sai dinheiro)" (erro `kind_required`), e o botão diz "Marcar como recebido" ou "Marcar como pago" conforme o tipo.
 - Calendário no telemóvel: grelha do mês compacta com pontos nos dias com compromissos (toque leva à lista do dia), navegação numa linha, valores a receber a verde e liquidação direta na lista.

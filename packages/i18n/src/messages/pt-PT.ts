@@ -1,4 +1,6 @@
 /** Fonte de verdade das mensagens. Os outros idiomas têm de ter exatamente as mesmas chaves. */
+import { legalPT } from "./legal-pt-PT";
+
 export const ptPT = {
   common: {
     appName: "ANEN",
@@ -1315,10 +1317,12 @@ export const ptPT = {
     checkoutItem: "ANEN {plan} · {months} mês(es)",
     checkoutFailed: "Não foi possível abrir o pagamento agora. Tente de novo dentro de momentos.",
     unavailable: "O pagamento online ainda não está ativo.",
-    portugalSoon: "Pagamento em Portugal (transferência por IBAN) disponível em breve.",
+    portugalSoon: "O pagamento em Portugal ainda não está ativo.",
+    payByTransfer: "Pagar por transferência (IBAN)",
+    cardInReais: "Por cartão, a InfinitePay cobra em reais: {amount}. O seu banco converte para euros e pode cobrar uma comissão de câmbio.",
     orgOwnersOnly: "Só quem pode alterar a organização (proprietários e administradores) pode mudar o plano dela.",
     brazilNote: "Pagamento seguro pela InfinitePay, por Pix ou cartão (até 12x). O plano ativa assim que o pagamento é confirmado e dura o período escolhido; sem renovação volta ao Free, sem perder dados.",
-    portugalNote: "Preços com IVA incluído quando aplicável. O pagamento em Portugal chega em breve.",
+    portugalNote: "Por transferência (IBAN) paga em euros e o plano ativa quando confirmarmos a transferência (normalmente 1 dia útil). Por cartão, a InfinitePay cobra em reais ao preço do Brasil e o plano ativa assim que o pagamento é confirmado. Sem renovação automática: no fim do período volta ao Free, sem perder dados.",
     currentUntil: "Plano {plan} ativo até {date}.",
     currentUnlimited: "Plano {plan} ativo, sem data de fim.",
     thanksTitle: "Pagamento confirmado",
@@ -2346,6 +2350,7 @@ export const ptPT = {
     plan_invalid: "Plano inválido.",
     question_required: "Escreva a pergunta.",
   },
+  legal: legalPT,
 } as const;
 
 type Widen<T> = T extends string ? string : { readonly [K in keyof T]: Widen<T[K]> };

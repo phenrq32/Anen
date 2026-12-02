@@ -106,3 +106,55 @@ describe("apagar notificações", () => {
     await expect(asUser(db, joao, (tx) => tx.query(`update public.notifications set kind = 'payment_overdue'`))).rejects.toThrow(/permission denied/);
   });
 });
+
+// Ficheiros a apagar do Storage antes de apagar (migration 3700).
+describe("ficheiros a apagar antes da conta ou da organização", () => {
+  const attach = (user: string, scope: { org?: string; owner?: string }, name: string) =>
+    asUser(db, user, async (tx) => {
+      const col = scope.org ? "organization_id" : "owner_user_id";
+      const id = scope.org ?? scope.owner!;
+      const acc = (await one<{ id: string }>(tx, `insert into public.financial_accounts (${col}, name, kind, currency_code) values ($1, 'C', 'cash', 'EUR') returning id`, [id])).id;
+      const t = (await one<{ id: string }>(tx, `insert into public.transactions (${col}, account_id, kind, amount_minor, currency_code, occurred_on, description) values ($1, $2, 'expense', 1, 'EUR', '2026-12-01', 'x') returning id`, [id, acc])).id;
+      const path = `${id}/${t}/${name}`;
+      await tx.query(`insert into public.transaction_attachments (transaction_id, storage_path, file_name, mime_type, size_bytes) values ($1, $2, $3, 'application/pdf', 10)`, [t, path, name]);
+      return path;
+    });
+  const files = async (user: string, sql: string, params: unknown[] = []) =>
+    (await asUser(db, user, (tx) => tx.query<{ f: string }>(sql, params))).rows.map((r) => r.f).sort();
+
+  it("conta: os seus anexos e os das organizações em que está sozinha; nada é apagado", async () => {
+    const eva = await createUser(db, "eva@ficheiros.pt");
+    const gil = await createUser(db, "gil@ficheiros.pt");
+    const solo = await newOrg(eva, "Só Eva Lda");
+    const shared = await newOrg(gil, "Do Gil Lda");
+    await invite(gil, shared, "eva@ficheiros.pt", eva, "admin");
+    const mine = await attach(eva, { owner: eva }, "pessoal.pdf");
+    const soloFile = await attach(eva, { org: solo }, "solo.pdf");
+    await attach(gil, { org: shared }, "partilhado.pdf");
+    await attach(gil, { owner: gil }, "gil.pdf");
+    expect(await files(eva, `select f from public.account_deletion_files() f`)).toEqual([mine, soloFile].sort());
+    expect(await n(`select count(*)::int as n from public.transaction_attachments where storage_path = any($1)`, [[mine, soloFile]])).toBe(2);
+  });
+
+  it("conta: única proprietária com outros membros recebe o mesmo erro que ao apagar", async () => {
+    const ivo = await createUser(db, "ivo@ficheiros.pt");
+    const joao = await createUser(db, "joao@ficheiros.pt");
+    const org = await newOrg(ivo, "Ivo Lda");
+    await invite(ivo, org, "joao@ficheiros.pt", joao);
+    await expect(asUser(db, ivo, (tx) => tx.query(`select public.account_deletion_files()`))).rejects.toThrow(/owner_must_transfer/);
+  });
+
+  it("organização: só proprietários; outra organização e anónimos recusados", async () => {
+    const lia = await createUser(db, "lia@ficheiros.pt");
+    const mia = await createUser(db, "mia@ficheiros.pt");
+    const org = await newOrg(lia, "Lia Lda");
+    await invite(lia, org, "mia@ficheiros.pt", mia, "admin");
+    const f = await attach(lia, { org }, "doc.pdf");
+    expect(await files(lia, `select f from public.organization_deletion_files($1) f`, [org])).toEqual([f]);
+    await expect(asUser(db, mia, (tx) => tx.query(`select public.organization_deletion_files($1)`, [org]))).rejects.toThrow(/forbidden/);
+    const out = await createUser(db, "out@ficheiros.pt");
+    await expect(asUser(db, out, (tx) => tx.query(`select public.organization_deletion_files($1)`, [org]))).rejects.toThrow(/forbidden/);
+    await expect(asUser(db, null, (tx) => tx.query(`select public.organization_deletion_files($1)`, [org]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, null, (tx) => tx.query(`select public.account_deletion_files()`))).rejects.toThrow(/permission denied/);
+  });
+});
